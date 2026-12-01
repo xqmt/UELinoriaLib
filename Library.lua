@@ -728,6 +728,16 @@ do
             ZIndex = 6;
             Parent = ToggleLabel;
         });
+        -- [GRADIENT] ปุ่ม Color Picker
+        Library:Create('UIGradient', {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(195, 195, 195)),
+            });
+            Rotation = 90;
+            Parent = DisplayFrame;
+        });
+
         local CheckerFrame = Library:Create('ImageLabel', {
             BorderSizePixel = 0;
             Size = UDim2.new(0, 27, 0, 13);
@@ -1757,7 +1767,7 @@ do
             Size = UDim2.new(1, -4, 0, 15);
             TextSize = Library.FontSize;
             Text = Text;
-            TextWrapped = DoesWrap or false,
+            TextWrapped = DoesWrap or false;
             TextXAlignment = Enum.TextXAlignment.Left;
             ZIndex = 5;
             Parent = Container;
@@ -2215,6 +2225,15 @@ do
             ZIndex = 6;
             Parent = ToggleOuter;
         });
+        -- [GRADIENT] Check Box
+        Library:Create('UIGradient', {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 200, 200)),
+            });
+            Rotation = 90;
+            Parent = ToggleInner;
+        });
         Library:AddToRegistry(ToggleInner, {
             BackgroundColor3 = 'MainColor';
             BorderColor3 = 'OutlineColor';
@@ -2378,6 +2397,15 @@ do
             Size = UDim2.new(0, 0, 1, 0);
             ZIndex = 7;
             Parent = SliderInner;
+        });
+        -- [GRADIENT] Slider Fill
+        Library:Create('UIGradient', {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 190, 190)),
+            });
+            Rotation = 90;
+            Parent = Fill;
         });
         Library:AddToRegistry(Fill, {
             BackgroundColor3 = 'AccentColor';
