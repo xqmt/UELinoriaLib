@@ -67,6 +67,27 @@ local Library = {
     };
 };
 
+-- Helper สำหรับ Tween แบบปลอดภัย ไม่ชนกับ tween เก่าของ property เดิม
+local ActiveTweens = setmetatable({}, { __mode = 'k' })
+function Library:Tween(Inst, Time, Props, Style, Direction)
+    if not Inst or not Inst.Parent then return end
+    ActiveTweens[Inst] = ActiveTweens[Inst] or {}
+    local info = TweenInfo.new(
+        Time or 0.15,
+        Style or Enum.EasingStyle.Quad,
+        Direction or Enum.EasingDirection.Out
+    )
+    local tween = TweenService:Create(Inst, info, Props)
+    ActiveTweens[Inst][tween] = true
+    tween.Completed:Once(function()
+        if ActiveTweens[Inst] then
+            ActiveTweens[Inst][tween] = nil
+        end
+    end)
+    tween:Play()
+    return tween
+end
+
 local function CreateGradientHeaderLine(parent, name, posOffset, colorStart, colorMid, colorEnd, transparency, widthOffset)
     local line = Instance.new("Frame")
     line.Name = name or "GradientHeaderLine"
@@ -511,26 +532,46 @@ end
 function Library:OnHighlight(HighlightInstance, Instance, Properties, PropertiesDefault)
     HighlightInstance.MouseEnter:Connect(function()
         local Reg = Library.RegistryMap[Instance];
+        local tweenProps = {};
 
         for Property, ColorIdx in next, Properties do
-            Instance[Property] = Library[ColorIdx] or ColorIdx;
+            local targetColor = Library[ColorIdx] or ColorIdx;
+            if typeof(targetColor) == 'Color3' then
+                tweenProps[Property] = targetColor;
+            else
+                Instance[Property] = targetColor;
+            end
 
             if Reg and Reg.Properties[Property] then
                 Reg.Properties[Property] = ColorIdx;
             end;
         end;
+
+        if next(tweenProps) then
+            Library:Tween(Instance, 0.12, tweenProps, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+        end
     end)
 
     HighlightInstance.MouseLeave:Connect(function()
         local Reg = Library.RegistryMap[Instance];
+        local tweenProps = {};
 
         for Property, ColorIdx in next, PropertiesDefault do
-            Instance[Property] = Library[ColorIdx] or ColorIdx;
+            local targetColor = Library[ColorIdx] or ColorIdx;
+            if typeof(targetColor) == 'Color3' then
+                tweenProps[Property] = targetColor;
+            else
+                Instance[Property] = targetColor;
+            end
 
             if Reg and Reg.Properties[Property] then
                 Reg.Properties[Property] = ColorIdx;
             end;
         end;
+
+        if next(tweenProps) then
+            Library:Tween(Instance, 0.12, tweenProps, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+        end
     end)
 end;
 
@@ -2141,6 +2182,7 @@ do
         return Textbox;
     end;
 
+    -- [SMOOTH] Toggle (Checkbox)
     function Funcs:AddToggle(Idx, Info)
         assert(Info.Text, 'AddInput: Missing `Text` string.')
 
@@ -2210,12 +2252,22 @@ do
             Library:AddToolTip(Info.Tooltip, ToggleRegion)
         end
 
-        function Toggle:Display()
-            ToggleInner.BackgroundColor3 = Toggle.Value and Library.AccentColor or Library.MainColor;
-            ToggleInner.BorderColor3 = Toggle.Value and Library.AccentColorDark or Library.OutlineColor;
+        function Toggle:Display(instant)
+            local targetBg = Toggle.Value and Library.AccentColor or Library.MainColor;
+            local targetBorder = Toggle.Value and Library.AccentColorDark or Library.OutlineColor;
 
             Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = Toggle.Value and 'AccentColor' or 'MainColor';
             Library.RegistryMap[ToggleInner].Properties.BorderColor3 = Toggle.Value and 'AccentColorDark' or 'OutlineColor';
+
+            if instant then
+                ToggleInner.BackgroundColor3 = targetBg;
+                ToggleInner.BorderColor3 = targetBorder;
+            else
+                Library:Tween(ToggleInner, 0.14, {
+                    BackgroundColor3 = targetBg,
+                    BorderColor3 = targetBorder,
+                }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+            end
         end;
 
         function Toggle:OnChanged(Func)
@@ -2226,7 +2278,7 @@ do
         function Toggle:SetValue(Bool)
             Bool = (not not Bool);
             Toggle.Value = Bool;
-            Toggle:Display();
+            Toggle:Display(false);
 
             for _, Addon in next, Toggle.Addons do
                 if Addon.Type == 'KeyPicker' and Addon.SyncToggleState then
@@ -2251,7 +2303,7 @@ do
             Library:AddToRegistry(ToggleLabel, { TextColor3 = 'RiskColor' })
         end
 
-        Toggle:Display();
+        Toggle:Display(true);
         Groupbox:AddBlank(Info.BlankSize or 5 + 2);
         Groupbox:Resize();
 
@@ -2266,6 +2318,7 @@ do
         return Toggle;
     end;
 
+    -- [SMOOTH] Slider
     function Funcs:AddSlider(Idx, Info)
         assert(Info.Default, 'AddSlider: Missing default value.');
         assert(Info.Text, 'AddSlider: Missing slider text.');
@@ -2357,12 +2410,20 @@ do
             Library:AddToolTip(Info.Tooltip, SliderOuter)
         end
 
+        local function GetTrackWidth()
+            local w = SliderInner.AbsoluteSize.X
+            if w and w > 0 then
+                return w
+            end
+            return Slider.MaxSize
+        end
+
         function Slider:UpdateColors()
             Fill.BackgroundColor3 = Library.AccentColor;
             Fill.BorderColor3 = Library.AccentColorDark;
         end;
 
-        function Slider:Display()
+        function Slider:Display(instant)
             local Suffix = Info.Suffix or '';
             if Info.Compact then
                 DisplayLabel.Text = Info.Text .. ': ' .. Slider.Value .. Suffix
@@ -2372,10 +2433,18 @@ do
                 DisplayLabel.Text = string.format('%s/%s', Slider.Value .. Suffix, Slider.Max .. Suffix);
             end
 
-            local X = math.ceil(Library:MapValue(Slider.Value, Slider.Min, Slider.Max, 0, Slider.MaxSize));
-            Fill.Size = UDim2.new(0, X, 1, 0);
+            local trackW = GetTrackWidth();
+            local ratio = math.clamp((Slider.Value - Slider.Min) / math.max(Slider.Max - Slider.Min, 1e-6), 0, 1);
+            local X = math.ceil(ratio * trackW);
+            local targetSize = UDim2.new(0, X, 1, 0);
 
-            HideBorderRight.Visible = not (X == Slider.MaxSize or X == 0);
+            if instant then
+                Fill.Size = targetSize;
+            else
+                Library:Tween(Fill, 0.07, { Size = targetSize }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+            end
+
+            HideBorderRight.Visible = not (X >= trackW or X <= 0);
         end;
         function Slider:OnChanged(Func)
             Slider.Changed = Func;
@@ -2389,8 +2458,10 @@ do
 
             return tonumber(string.format('%.' .. Slider.Rounding .. 'f', Value))
         end;
-        function Slider:GetValueFromXOffset(X)
-            return Round(Library:MapValue(X, 0, Slider.MaxSize, Slider.Min, Slider.Max));
+        function Slider:GetValueFromXOffset(X, trackW)
+            local width = trackW or GetTrackWidth();
+            local ratio = math.clamp(X / math.max(width, 1), 0, 1);
+            return Round(Slider.Min + (Slider.Max - Slider.Min) * ratio);
         end;
         function Slider:SetValue(Str)
             local Num = tonumber(Str);
@@ -2401,7 +2472,7 @@ do
             Num = math.clamp(Num, Slider.Min, Slider.Max);
 
             Slider.Value = Num;
-            Slider:Display();
+            Slider:Display(false);
 
             Library:SafeCallback(Slider.Callback, Slider.Value);
             Library:SafeCallback(Slider.Changed, Slider.Value);
@@ -2410,17 +2481,18 @@ do
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
                 
                 local function UpdateSlider(PosX)
-                    local gPos = Fill.AbsolutePosition.X
+                    local trackW = GetTrackWidth()
+                    local gPos = SliderInner.AbsolutePosition.X
                     
                     local Diff = PosX - gPos
-                    local nX = math.clamp(Diff, 0, Slider.MaxSize)
+                    local nX = math.clamp(Diff, 0, trackW)
 
-                    local nValue = Slider:GetValueFromXOffset(nX);
+                    local nValue = Slider:GetValueFromXOffset(nX, trackW);
                     local OldValue = Slider.Value;
     
                     Slider.Value = nValue;
 
-                    Slider:Display();
+                    Slider:Display(false);
 
                     if nValue ~= OldValue then
                         Library:SafeCallback(Slider.Callback, Slider.Value);
@@ -2447,7 +2519,7 @@ do
             end;
         end);
 
-        Slider:Display();
+        Slider:Display(true);
         Groupbox:AddBlank(Info.BlankSize or 6);
         Groupbox:Resize();
 
@@ -2455,6 +2527,8 @@ do
 
         return Slider;
     end;
+
+    -- [SMOOTH] Dropdown
     function Funcs:AddDropdown(Idx, Info)
         if Info.SpecialType == 'Player' then
             Info.Values = GetPlayersString();
@@ -2562,9 +2636,11 @@ do
         end
 
         local MAX_DROPDOWN_ITEMS = 8;
+        local targetListHeight = MAX_DROPDOWN_ITEMS * 20 + 2;
         local ListOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
+            ClipsDescendants = true;
             ZIndex = 20;
             Visible = false;
             Parent = ScreenGui;
@@ -2574,7 +2650,8 @@ do
         end;
 
         local function RecalculateListSize(YSize)
-            ListOuter.Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, YSize or (MAX_DROPDOWN_ITEMS * 20 + 2))
+            targetListHeight = YSize or (MAX_DROPDOWN_ITEMS * 20 + 2)
+            ListOuter.Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, targetListHeight)
         end;
         RecalculateListPosition();
         RecalculateListSize();
@@ -2708,8 +2785,9 @@ do
                         Selected = Dropdown.Value == Value;
                     end;
 
-                    ButtonLabel.TextColor3 = Selected and Library.AccentColor or Library.FontColor;
+                    local targetTextColor = Selected and Library.AccentColor or Library.FontColor;
                     Library.RegistryMap[ButtonLabel].Properties.TextColor3 = Selected and 'AccentColor' or 'FontColor';
+                    Library:Tween(ButtonLabel, 0.12, { TextColor3 = targetTextColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                 end;
                 ButtonLabel.InputBegan:Connect(function(Input)
                     if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
@@ -2769,16 +2847,39 @@ do
             Dropdown:BuildDropdownList();
         end;
 
+        local dropdownTweenToken = 0
         function Dropdown:OpenDropdown()
+            dropdownTweenToken = dropdownTweenToken + 1
+            local token = dropdownTweenToken
+            RecalculateListPosition()
+            local w = DropdownOuter.AbsoluteSize.X
+            ListOuter.Size = UDim2.fromOffset(w, 0)
             ListOuter.Visible = true;
             Library.OpenedFrames[ListOuter] = true;
-            DropdownArrow.Rotation = 180;
+            Library:Tween(DropdownArrow, 0.16, { Rotation = 180 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+            Library:Tween(ListOuter, 0.18, { Size = UDim2.fromOffset(w, targetListHeight) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
         end;
 
         function Dropdown:CloseDropdown()
-            ListOuter.Visible = false;
+            if not ListOuter.Visible and ListOuter.Size.Y.Offset == 0 then
+                DropdownArrow.Rotation = 0
+                Library.OpenedFrames[ListOuter] = nil
+                return
+            end
+            dropdownTweenToken = dropdownTweenToken + 1
+            local token = dropdownTweenToken
             Library.OpenedFrames[ListOuter] = nil;
-            DropdownArrow.Rotation = 0;
+            Library:Tween(DropdownArrow, 0.16, { Rotation = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+            local closeTween = Library:Tween(ListOuter, 0.15, { Size = UDim2.fromOffset(DropdownOuter.AbsoluteSize.X, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+            if closeTween then
+                closeTween.Completed:Once(function()
+                    if dropdownTweenToken == token then
+                        ListOuter.Visible = false;
+                    end
+                end)
+            else
+                ListOuter.Visible = false;
+            end
         end;
 
         function Dropdown:OnChanged(Func)
@@ -3519,6 +3620,7 @@ function Library:CreateWindow(...)
             4,
             false
         );
+        TabIndicator.BackgroundTransparency = 1;
         TabIndicator.Visible = false;
 
         local Blocker = Library:Create('Frame', {
@@ -3580,23 +3682,62 @@ function Library:CreateWindow(...)
             end);
         end;
 
-        function Tab:ShowTab()
-            for _, Tab in next, Window.Tabs do
-                Tab:HideTab();
+        -- [SMOOTH] ShowTab & HideTab
+        local tabAnimToken = 0
+        function Tab:ShowTab(instant)
+            tabAnimToken = tabAnimToken + 1
+            local token = tabAnimToken
+
+            for _, OtherTab in next, Window.Tabs do
+                if OtherTab ~= Tab then
+                    OtherTab:HideTab(instant);
+                end;
             end;
 
             Blocker.BackgroundTransparency = 0;
-            TabButton.BackgroundColor3 = Library.MainColor;
             Library.RegistryMap[TabButton].Properties.BackgroundColor3 = 'MainColor';
-            TabFrame.Visible = true;
             TabIndicator.Visible = true;
+            TabFrame.Visible = true;
+
+            if instant then
+                TabButton.BackgroundColor3 = Library.MainColor;
+                TabIndicator.BackgroundTransparency = 0.15;
+                TabFrame.Position = UDim2.new(0, 0, 0, 0);
+            else
+                TabFrame.Position = UDim2.new(0, 0, 0, 6);
+                Library:Tween(TabButton, 0.16, { BackgroundColor3 = Library.MainColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                Library:Tween(TabIndicator, 0.16, { BackgroundTransparency = 0.15 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                Library:Tween(TabFrame, 0.18, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+            end
         end;
-        function Tab:HideTab()
+        function Tab:HideTab(instant)
+            tabAnimToken = tabAnimToken + 1
+            local token = tabAnimToken
+
             Blocker.BackgroundTransparency = 1;
-            TabButton.BackgroundColor3 = Library.BackgroundColor;
             Library.RegistryMap[TabButton].Properties.BackgroundColor3 = 'BackgroundColor';
-            TabFrame.Visible = false;
-            TabIndicator.Visible = false;
+
+            if instant then
+                TabButton.BackgroundColor3 = Library.BackgroundColor;
+                TabIndicator.BackgroundTransparency = 1;
+                TabIndicator.Visible = false;
+                TabFrame.Visible = false;
+                TabFrame.Position = UDim2.new(0, 0, 0, 0);
+            else
+                Library:Tween(TabButton, 0.15, { BackgroundColor3 = Library.BackgroundColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                local indTween = Library:Tween(TabIndicator, 0.14, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                TabFrame.Visible = false;
+                TabFrame.Position = UDim2.new(0, 0, 0, 0);
+                if indTween then
+                    indTween.Completed:Once(function()
+                        if tabAnimToken == token then
+                            TabIndicator.Visible = false;
+                        end
+                    end)
+                else
+                    TabIndicator.Visible = false;
+                end
+            end
         end;
         function Tab:SetLayoutOrder(Position)
             TabButton.LayoutOrder = Position;
@@ -3748,6 +3889,7 @@ function Library:CreateWindow(...)
                     10,
                     false
                 );
+                TabHighlight.BackgroundTransparency = 1;
                 TabHighlight.Visible = false;
                 local ButtonLabel = Library:CreateLabel({
                     Size = UDim2.new(1, 0, 1, 0);
@@ -3782,27 +3924,63 @@ function Library:CreateWindow(...)
                     SortOrder = Enum.SortOrder.LayoutOrder;
                     Parent = Container;
                 });
-                function Tab:Show()
-                    for _, Tab in next, Tabbox.Tabs do
-                        Tab:Hide();
+
+                -- [SMOOTH] Tabbox Show & Hide
+                local subTabToken = 0
+                function Tab:Show(instant)
+                    subTabToken = subTabToken + 1
+                    local token = subTabToken
+
+                    for _, OtherTab in next, Tabbox.Tabs do
+                        if OtherTab ~= Tab then
+                            OtherTab:Hide(instant);
+                        end;
                     end;
 
                     Container.Visible = true;
                     Block.Visible = true;
                     TabHighlight.Visible = true;
-
-                    Button.BackgroundColor3 = Library.BackgroundColor;
                     Library.RegistryMap[Button].Properties.BackgroundColor3 = 'BackgroundColor';
+
+                    if instant then
+                        Button.BackgroundColor3 = Library.BackgroundColor;
+                        TabHighlight.BackgroundTransparency = 0.15;
+                        Container.Position = UDim2.new(0, 4, 0, 20);
+                    else
+                        Container.Position = UDim2.new(0, 4, 0, 24);
+                        Library:Tween(Button, 0.15, { BackgroundColor3 = Library.BackgroundColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                        Library:Tween(TabHighlight, 0.15, { BackgroundTransparency = 0.15 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                        Library:Tween(Container, 0.16, { Position = UDim2.new(0, 4, 0, 20) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                    end
 
                     Tab:Resize();
                 end;
-                function Tab:Hide()
-                    Container.Visible = false;
-                    Block.Visible = false;
-                    TabHighlight.Visible = false;
+                function Tab:Hide(instant)
+                    subTabToken = subTabToken + 1
+                    local token = subTabToken
 
-                    Button.BackgroundColor3 = Library.MainColor;
+                    Container.Visible = false;
+                    Container.Position = UDim2.new(0, 4, 0, 20);
+                    Block.Visible = false;
                     Library.RegistryMap[Button].Properties.BackgroundColor3 = 'MainColor';
+
+                    if instant then
+                        Button.BackgroundColor3 = Library.MainColor;
+                        TabHighlight.BackgroundTransparency = 1;
+                        TabHighlight.Visible = false;
+                    else
+                        Library:Tween(Button, 0.14, { BackgroundColor3 = Library.MainColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                        local hlTween = Library:Tween(TabHighlight, 0.14, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                        if hlTween then
+                            hlTween.Completed:Once(function()
+                                if subTabToken == token then
+                                    TabHighlight.Visible = false;
+                                end
+                            end)
+                        else
+                            TabHighlight.Visible = false;
+                        end
+                    end
                 end;
                 function Tab:Resize()
                     local TabCount = 0;
@@ -3832,7 +4010,7 @@ function Library:CreateWindow(...)
                 end;
                 Button.InputBegan:Connect(function(Input)
                     if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
-                        Tab:Show();
+                        Tab:Show(false);
                         Tab:Resize();
                     end;
                 end);
@@ -3846,7 +4024,7 @@ function Library:CreateWindow(...)
                 Tab:Resize();
 
                 if #TabboxButtons:GetChildren() == 2 then
-                    Tab:Show();
+                    Tab:Show(true);
                 end;
 
                 return Tab;
@@ -3866,11 +4044,11 @@ function Library:CreateWindow(...)
 
         TabButton.InputBegan:Connect(function(Input)
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
-                Tab:ShowTab();
+                Tab:ShowTab(false);
             end;
         end);
         if #TabContainer:GetChildren() == 1 then
-            Tab:ShowTab();
+            Tab:ShowTab(true);
         end;
         Window.Tabs[Name] = Tab;
         return Tab;
