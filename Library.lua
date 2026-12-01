@@ -59,11 +59,10 @@ local Library = {
 
     KeybindMode = 'All';
 
-    -- ตัวล็อกกันนิ้วไปโดนอย่างอื่นขณะลาก Slider / ColorPicker / Window / Scroll
+    -- ตัวล็อกกันนิ้วไปโดนอย่างอื่นขณะลาก Slider / ColorPicker
     ActiveDragLock = false;
     ActiveDragInput = nil;
     LockedScrollFrames = {};
-    ClickThreshold = 8; -- ระยะเลื่อนสูงสุด (px) ที่ยังถือว่าเป็นการ "กด" ไม่ใช่ "ลาก"
 
     NotifyConfig = {
         Alignment = 'Left';
@@ -72,74 +71,6 @@ local Library = {
         PositionY = 40;
     };
 };
-
--- Helper: ผูกปุ่มให้ทำงานเฉพาะเมื่อ "กดแล้วปล่อยโดยไม่ได้ลาก" (Click only, not drag)
-local function BindClickOnly(guiObject, callback, opts)
-    opts = opts or {}
-    local threshold = opts.Threshold or Library.ClickThreshold or 8
-    local allowRightClick = opts.RightClick or false
-    guiObject.Active = true
-
-    guiObject.InputBegan:Connect(function(Input)
-        if Library.ActiveDragLock then return end
-
-        local isLeftOrTouch = (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)
-        local isRight = allowRightClick and (Input.UserInputType == Enum.UserInputType.MouseButton2)
-        if not (isLeftOrTouch or isRight) then return end
-
-        if opts.CheckOpened and Library:MouseIsOverOpenedFrame() then
-            return
-        end
-
-        local startPos = Input.Position
-        local exceededDrag = false
-        local released = false
-        local moveConn, endConn, changedConn
-
-        local function cleanup()
-            if moveConn then moveConn:Disconnect() moveConn = nil end
-            if endConn then endConn:Disconnect() endConn = nil end
-            if changedConn then changedConn:Disconnect() changedConn = nil end
-        end
-
-        moveConn = InputService.InputChanged:Connect(function(Change)
-            if released then return end
-            if Change == Input or (Input.UserInputType == Enum.UserInputType.MouseButton1 and Change.UserInputType == Enum.UserInputType.MouseMovement) then
-                if (Change.Position - startPos).Magnitude > threshold then
-                    exceededDrag = true
-                end
-            end
-        end)
-
-        changedConn = Input.Changed:Connect(function()
-            if (Input.Position - startPos).Magnitude > threshold then
-                exceededDrag = true
-            end
-            if Input.UserInputState == Enum.UserInputState.End and not released then
-                released = true
-                local finalDist = (Input.Position - startPos).Magnitude
-                cleanup()
-                if not exceededDrag and finalDist <= threshold and not Library.ActiveDragLock then
-                    if opts.CheckOpened and Library:MouseIsOverOpenedFrame() then return end
-                    callback(Input, isRight)
-                end
-            end
-        end)
-
-        endConn = InputService.InputEnded:Connect(function(EndInput)
-            if released then return end
-            if EndInput == Input or (Input.UserInputType == Enum.UserInputType.MouseButton1 and EndInput.UserInputType == Enum.UserInputType.MouseButton1) then
-                released = true
-                local finalDist = (EndInput.Position - startPos).Magnitude
-                cleanup()
-                if not exceededDrag and finalDist <= threshold and not Library.ActiveDragLock then
-                    if opts.CheckOpened and Library:MouseIsOverOpenedFrame() then return end
-                    callback(EndInput, isRight)
-                end
-            end
-        end)
-    end)
-end
 
 function Library:IsInteractionLocked(input)
     if not Library.ActiveDragLock then
@@ -155,6 +86,7 @@ function Library:BeginInteractionLock(input, anchorInstance)
     Library.ActiveDragLock = true
     Library.ActiveDragInput = input
 
+    -- ปิด ScrollingEnabled ชั่วคราวใน ScrollingFrame ที่ครอบ control นั้นอยู่ เพื่อไม่ให้ไถจอแล้วหน้าต่างเลื่อนตาม
     local scrollList = {}
     local current = anchorInstance and anchorInstance.Parent or nil
     while current and current ~= ScreenGui do
@@ -477,7 +409,7 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
                     local Delta = Change.Position - DragStart
                     
                     if IsWindow and Library.WireframeDrag then
-                        if not HasMoved and Delta.Magnitude > 4 then
+                        if not HasMoved and Delta.Magnitude > 2 then
                             HasMoved = true
                             
                             Wireframe = Library:Create("Frame", {
@@ -505,12 +437,10 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
                             )
                         end
                     else
-                        if Delta.Magnitude > 4 then
-                            Instance.Position = UDim2.new(
-                                StartPos.X.Scale, StartPos.X.Offset + Delta.X,
-                                StartPos.Y.Scale, StartPos.Y.Offset + Delta.Y
-                            )
-                        end
+                        Instance.Position = UDim2.new(
+                            StartPos.X.Scale, StartPos.X.Offset + Delta.X,
+                            StartPos.Y.Scale, StartPos.Y.Offset + Delta.Y
+                        )
                     end
                 end
             end)
@@ -586,7 +516,7 @@ function Library:MakeResizable(Instance, MinSize, MaxSize)
             end
 
             local Delta = Change.Position - DragStart
-            if Delta.Magnitude <= 4 then return end
+            if Delta.Magnitude <= 2 then return end
             HasMoved = true
 
             local newW = math.clamp(StartSize.X.Offset + Delta.X, MinSize.X, MaxSize.X)
@@ -742,16 +672,13 @@ function Library:MouseIsOverOpenedFrame()
         return true;
     end
     for Frame, _ in next, Library.OpenedFrames do
-        if Frame.Visible then
-            local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
-            if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
-                and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y then
+        local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
+        if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
+            and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y then
 
-                return true;
-            end;
+            return true;
         end;
     end;
-    return false;
 end;
 
 function Library:IsMouseOverFrame(Frame)
@@ -926,12 +853,12 @@ do
             BorderColor3 = Library:GetDarkerColor(ColorPicker.Value);
             BorderMode = Enum.BorderMode.Inset;
             Size = UDim2.new(0, 28, 0, 14);
-            ZIndex = 12; -- สูงกว่า ToggleRegion (8) และไม่ให้โดน Toggle แย่ง
+            ZIndex = 6;
             Parent = ToggleLabel;
         });
 
         -- Glow ที่ปุ่ม Color Picker
-        local PickerGlow = Library:ApplyGlow(DisplayFrame, 11, 8, false);
+        local PickerGlow = Library:ApplyGlow(DisplayFrame, 5, 8, false);
         PickerGlow.ImageColor3 = ColorPicker.Value;
         PickerGlow.ImageTransparency = Info.Transparency and (0.65 + ColorPicker.Transparency * 0.35) or 0.65;
 
@@ -947,7 +874,7 @@ do
         local CheckerFrame = Library:Create('ImageLabel', {
             BorderSizePixel = 0;
             Size = UDim2.new(0, 27, 0, 13);
-            ZIndex = 11;
+            ZIndex = 5;
             Image = 'http://www.roblox.com/asset/?id=12977615774';
             Visible = not not Info.Transparency;
             Parent = DisplayFrame;
@@ -1242,7 +1169,12 @@ do
                     { TextColor3 = 'AccentColor' },
                     { TextColor3 = 'FontColor' }
                 );
-                BindClickOnly(Button, function()
+                Button.InputBegan:Connect(function(Input)
+                    if Library.ActiveDragLock then return end
+                    if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
+                        return
+                    end
+
                     Callback()
                 end)
             end
@@ -1397,20 +1329,20 @@ do
             ColorPicker:Display();
         end)
 
-        -- แยกการกด DisplayFrame ชัดเจน และกันไม่ให้เด้งไปโดน Toggle ที่อยู่ใกล้
-        BindClickOnly(DisplayFrame, function(_Input, isRight)
-            if isRight then
-                ContextMenu:Show()
-                ColorPicker:Hide()
-            else
+        DisplayFrame.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
                 if PickerFrameOuter.Visible then
                     ColorPicker:Hide()
                 else
                     ContextMenu:Hide()
                     ColorPicker:Show()
-                end
+                end;
+            elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
+                ContextMenu:Show()
+                ColorPicker:Hide()
             end
-        end, { RightClick = true, CheckOpened = true })
+        end);
 
         if TransparencyBoxInner then
             BindLockedDrag(TransparencyBoxInner, function(PosX, _PosY)
@@ -1423,53 +1355,29 @@ do
             end)
         end;
 
-        -- ปิด ColorPicker / ContextMenu เมื่อคลิกนอกกรอบจริงๆ (ไม่ใช่ลาก)
-        local outsidePickerStart = nil
         Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
             if Library.ActiveDragLock then return end
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch or Input.UserInputType == Enum.UserInputType.MouseButton2 then
-                outsidePickerStart = Input.Position
-            end
-        end))
-
-        Library:GiveSignal(InputService.InputEnded:Connect(function(Input)
-            if Library.ActiveDragLock then return end
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                if outsidePickerStart and (Input.Position - outsidePickerStart).Magnitude > (Library.ClickThreshold or 8) then
-                    outsidePickerStart = nil
-                    return
-                end
-                outsidePickerStart = nil
-
-                local px, py = Input.Position.X, Input.Position.Y
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 local AbsPos, AbsSize = PickerFrameOuter.AbsolutePosition, PickerFrameOuter.AbsoluteSize;
                 local DFPos = DisplayFrame.AbsolutePosition;
                 local DFSize = DisplayFrame.AbsoluteSize;
 
-                local inPicker = (px >= AbsPos.X and px <= AbsPos.X + AbsSize.X and py >= AbsPos.Y and py <= AbsPos.Y + AbsSize.Y)
-                local inDisplay = (px >= DFPos.X and px <= DFPos.X + DFSize.X and py >= DFPos.Y and py <= DFPos.Y + DFSize.Y)
+                if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
+                    or Mouse.Y < DFPos.Y or Mouse.Y > AbsPos.Y + AbsSize.Y then
 
-                if PickerFrameOuter.Visible and not inPicker and not inDisplay then
-                    ColorPicker:Hide();
+                    if not (Mouse.X >= DFPos.X and Mouse.X <= DFPos.X + DFSize.X
+                        and Mouse.Y >= DFPos.Y and Mouse.Y <= DFPos.Y + DFSize.Y) then
+                        ColorPicker:Hide();
+                    end
                 end;
 
-                local cPos, cSize = ContextMenu.Container.AbsolutePosition, ContextMenu.Container.AbsoluteSize
-                local inContext = (px >= cPos.X and px <= cPos.X + cSize.X and py >= cPos.Y and py <= cPos.Y + cSize.Y)
-                if ContextMenu.Container.Visible and not inContext and not inDisplay then
+                if not Library:IsMouseOverFrame(ContextMenu.Container) then
                     ContextMenu:Hide()
                 end
-            elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and ContextMenu.Container.Visible then
-                if outsidePickerStart and (Input.Position - outsidePickerStart).Magnitude > (Library.ClickThreshold or 8) then
-                    outsidePickerStart = nil
-                    return
-                end
-                outsidePickerStart = nil
-                local px, py = Input.Position.X, Input.Position.Y
-                local cPos, cSize = ContextMenu.Container.AbsolutePosition, ContextMenu.Container.AbsoluteSize
-                local DFPos, DFSize = DisplayFrame.AbsolutePosition, DisplayFrame.AbsoluteSize
-                local inContext = (px >= cPos.X and px <= cPos.X + cSize.X and py >= cPos.Y and py <= cPos.Y + cSize.Y)
-                local inDisplay = (px >= DFPos.X and px <= DFPos.X + DFSize.X and py >= DFPos.Y and py <= DFPos.Y + DFSize.Y)
-                if not inContext and not inDisplay then
+            end;
+
+            if Input.UserInputType == Enum.UserInputType.MouseButton2 and ContextMenu.Container.Visible then
+                if not Library:IsMouseOverFrame(ContextMenu.Container) and not Library:IsMouseOverFrame(DisplayFrame) then
                     ContextMenu:Hide()
                 end
             end
@@ -1532,7 +1440,7 @@ do
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
             Size = UDim2.new(0, 28, 0, 15);
-            ZIndex = 12;
+            ZIndex = 6;
             Parent = ToggleLabel;
         });
         local PickInner = Library:Create('Frame', {
@@ -1540,7 +1448,7 @@ do
             BorderColor3 = Library.OutlineColor;
             BorderMode = Enum.BorderMode.Inset;
             Size = UDim2.new(1, 0, 1, 0);
-            ZIndex = 13;
+            ZIndex = 7;
             Parent = PickOuter;
         });
         Library:AddToRegistry(PickInner, {
@@ -1552,7 +1460,7 @@ do
             TextSize = Library.FontSize - 1;
             Text = Info.Default;
             TextWrapped = true;
-            ZIndex = 14;
+            ZIndex = 8;
             Parent = PickInner;
         });
         local ModeSelectOuter = Library:Create('Frame', {
@@ -1631,11 +1539,13 @@ do
                 Library.RegistryMap[Label].Properties.TextColor3 = 'FontColor';
             end;
 
-            BindClickOnly(Label, function()
-                ModeButton:Select();
-                Library:AttemptSave();
-            end)
-
+            Label.InputBegan:Connect(function(Input)
+                if Library.ActiveDragLock then return end
+                if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+                    ModeButton:Select();
+                    Library:AttemptSave();
+                end;
+            end);
             if Mode == KeyPicker.Mode then
                 ModeButton:Select();
             end;
@@ -1740,62 +1650,60 @@ do
         end
 
         local Picking = false;
-        BindClickOnly(PickOuter, function(_Input, isRight)
-            if isRight then
-                ModeSelectOuter.Visible = true;
-                return
-            end
-            if Picking then return end
+        PickOuter.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
+                Picking = true;
 
-            Picking = true;
-            DisplayLabel.Text = '';
+                DisplayLabel.Text = '';
 
-            local Break = false;
-            local Text = '';
+                local Break;
+                local Text = '';
 
-            task.spawn(function()
-                while (not Break) do
-                    if Text == '...' then
-                        Text = '';
+                task.spawn(function()
+                    while (not Break) do
+                        if Text == '...' then
+                            Text = '';
+                        end;
+
+                        Text = Text .. '.';
+                        DisplayLabel.Text = Text;
+
+                        wait(0.4);
+                    end;
+                end);
+
+                wait(0.2);
+
+                local Event;
+                Event = InputService.InputBegan:Connect(function(Input)
+                    local Key;
+
+                    if Input.UserInputType == Enum.UserInputType.Keyboard then
+                        Key = Input.KeyCode.Name;
+                    elseif Input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        Key = 'MB1';
+                    elseif Input.UserInputType == Enum.UserInputType.MouseButton2 then
+                        Key = 'MB2';
+                    elseif Input.UserInputType == Enum.UserInputType.Touch then
+                        Key = 'Touch';
                     end;
 
-                    Text = Text .. '.';
-                    DisplayLabel.Text = Text;
+                    Break = true;
+                    Picking = false;
 
-                    task.wait(0.4);
-                end;
-            end);
+                    DisplayLabel.Text = Key;
+                    KeyPicker.Value = Key;
+                    Library:SafeCallback(KeyPicker.ChangedCallback, Input.KeyCode or Input.UserInputType)
+                    Library:SafeCallback(KeyPicker.Changed, Input.KeyCode or Input.UserInputType)
 
-            task.wait(0.2);
-
-            local Event;
-            Event = InputService.InputBegan:Connect(function(BindInput)
-                local Key;
-
-                if BindInput.UserInputType == Enum.UserInputType.Keyboard then
-                    Key = BindInput.KeyCode.Name;
-                elseif BindInput.UserInputType == Enum.UserInputType.MouseButton1 then
-                    Key = 'MB1';
-                elseif BindInput.UserInputType == Enum.UserInputType.MouseButton2 then
-                    Key = 'MB2';
-                elseif BindInput.UserInputType == Enum.UserInputType.Touch then
-                    Key = 'Touch';
-                else
-                    return
-                end;
-
-                Break = true;
-                Picking = false;
-
-                DisplayLabel.Text = Key;
-                KeyPicker.Value = Key;
-                Library:SafeCallback(KeyPicker.ChangedCallback, BindInput.KeyCode or BindInput.UserInputType)
-                Library:SafeCallback(KeyPicker.Changed, BindInput.KeyCode or BindInput.UserInputType)
-
-                Library:AttemptSave();
-                if Event then Event:Disconnect() end
-            end);
-        end, { RightClick = true, CheckOpened = true })
+                    Library:AttemptSave();
+                    Event:Disconnect();
+                end);
+            elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
+                ModeSelectOuter.Visible = true;
+            end;
+        end);
 
         Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
             if (not Picking) then
@@ -1819,32 +1727,20 @@ do
 
                 KeyPicker:Update();
             end;
-        end))
-
-        local modeOutsideStart = nil
-        Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
             if Library.ActiveDragLock then return end
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                modeOutsideStart = Input.Position
-            end
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+                local AbsPos, AbsSize = ModeSelectOuter.AbsolutePosition, ModeSelectOuter.AbsoluteSize;
+                if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
+                    or Mouse.Y < (AbsPos.Y - 20 - 1) or Mouse.Y > AbsPos.Y + AbsSize.Y then
+
+                    ModeSelectOuter.Visible = false;
+                end;
+            end;
         end))
 
         Library:GiveSignal(InputService.InputEnded:Connect(function(Input)
             if (not Picking) then
                 KeyPicker:Update();
-            end;
-            if Library.ActiveDragLock then return end
-            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
-                if modeOutsideStart and (Input.Position - modeOutsideStart).Magnitude > (Library.ClickThreshold or 8) then
-                    modeOutsideStart = nil
-                    return
-                end
-                modeOutsideStart = nil
-                local AbsPos, AbsSize = ModeSelectOuter.AbsolutePosition, ModeSelectOuter.AbsoluteSize;
-                local px, py = Input.Position.X, Input.Position.Y
-                if ModeSelectOuter.Visible and (px < AbsPos.X or px > AbsPos.X + AbsSize.X or py < AbsPos.Y or py > AbsPos.Y + AbsSize.Y) then
-                    ModeSelectOuter.Visible = false;
-                end;
             end;
         end))
 
@@ -2080,7 +1976,25 @@ do
                 return bindable.Event:Wait()
             end
 
-            BindClickOnly(Button.Outer, function()
+            local function ValidateClick(Input)
+                if Library.ActiveDragLock then
+                    return false
+                end
+
+                if Library:MouseIsOverOpenedFrame() then
+                    return false
+                end
+
+                if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
+                    return false
+                end
+
+                return true
+            end
+
+            Button.Outer.InputBegan:Connect(function(Input)
+                if not ValidateClick(Input) then return end
+ 
                 if Button.Locked then return end
 
                 if Button.DoubleClick then
@@ -2091,11 +2005,7 @@ do
                     Button.Label.Text = 'Are you sure?'
                     Button.Locked = true
 
-                    local clicked = WaitForEvent(Button.Outer.InputBegan, 0.5, function(Input)
-                        return not Library.ActiveDragLock
-                            and not Library:MouseIsOverOpenedFrame()
-                            and (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)
-                    end)
+                    local clicked = WaitForEvent(Button.Outer.InputBegan, 0.5, ValidateClick)
 
                     Library:RemoveFromRegistry(Button.Label)
                     Library:AddToRegistry(Button.Label, { TextColor3 = 'FontColor' })
@@ -2112,7 +2022,7 @@ do
                 end
 
                 Library:SafeCallback(Button.Func);
-            end, { CheckOpened = true })
+            end)
         end
 
         Button.Outer, Button.Inner, Button.Label = CreateBaseButton(Button)
@@ -2370,7 +2280,7 @@ do
         return Textbox;
     end;
 
-    -- [SMOOTH] Toggle (Checkbox - กดเท่านั้น + กันชน ColorPicker/KeyPicker)
+    -- [SMOOTH] Toggle (Checkbox - ลบขอบตอนกด toggle)
     function Funcs:AddToggle(Idx, Info)
         assert(Info.Text, 'AddInput: Missing `Text` string.')
 
@@ -2436,7 +2346,7 @@ do
         });
         local ToggleRegion = Library:Create('Frame', {
             BackgroundTransparency = 1;
-            Size = UDim2.new(0, 150, 1, 0);
+            Size = UDim2.new(0, 170, 1, 0);
             ZIndex = 8;
             Parent = ToggleOuter;
         });
@@ -2489,25 +2399,13 @@ do
             Library:SafeCallback(Toggle.Changed, Toggle.Value);
             Library:UpdateDependencyBoxes();
         end;
-
-        -- กด Toggle ได้เฉพาะเมื่อ "กดแล้วปล่อยโดยไม่ได้ลาก" และไม่ได้กดโดน Addon (ColorPicker / KeyPicker)
-        BindClickOnly(ToggleRegion, function(Input)
+        ToggleRegion.InputBegan:Connect(function(Input)
             if Library.ActiveDragLock then return end
-            local px, py = Input.Position.X, Input.Position.Y
-            for _, Addon in next, Toggle.Addons do
-                local guiObj = Addon.DisplayFrame or (Addon.PickOuter)
-                if guiObj then
-                    local gPos, gSize = guiObj.AbsolutePosition, guiObj.AbsoluteSize
-                    if px >= (gPos.X - 4) and px <= (gPos.X + gSize.X + 4)
-                        and py >= (gPos.Y - 4) and py <= (gPos.Y + gSize.Y + 4) then
-                        return
-                    end
-                end
-            end
-            Toggle:SetValue(not Toggle.Value)
-            Library:AttemptSave();
-        end, { CheckOpened = true })
-
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
+                Toggle:SetValue(not Toggle.Value)
+                Library:AttemptSave();
+            end;
+        end);
         if Toggle.Risky then
             Library:RemoveFromRegistry(ToggleLabel)
             ToggleLabel.TextColor3 = Library.RiskColor
@@ -2749,7 +2647,7 @@ do
         return Slider;
     end;
 
-    -- [SMOOTH] Dropdown (กดเท่านั้น + กันลากไถรายการแล้วเลือกผิด)
+    -- [SMOOTH] Dropdown (ลบขอบตอนกด dropdown + Fixed TextColor3 sync)
     function Funcs:AddDropdown(Idx, Info)
         if Info.SpecialType == 'Player' then
             Info.Values = GetPlayersString();
@@ -3019,43 +2917,45 @@ do
                     end
                 end;
 
-                -- กดเลือกตัวเลือกใน Dropdown ต้องเป็นการกดจริง ไม่ใช่ลากไถลิสต์
-                BindClickOnly(ButtonLabel, function()
-                    local Try = not Selected;
+                ButtonLabel.InputBegan:Connect(function(Input)
+                    if Library.ActiveDragLock then return end
+                    if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+                        local Try = not Selected;
 
-                    if Dropdown:GetActiveValues() == 1 and (not Try) and (not Info.AllowNull) then
-                    else
-                        if Info.Multi then
-                            Selected = Try;
-
-                            if Selected then
-                                Dropdown.Value[Value] = true;
-                            else
-                                Dropdown.Value[Value] = nil;
-                            end;
+                        if Dropdown:GetActiveValues() == 1 and (not Try) and (not Info.AllowNull) then
                         else
-                            Selected = Try;
+                            if Info.Multi then
+                                Selected = Try;
 
-                            if Selected then
-                                Dropdown.Value = Value;
+                                if Selected then
+                                    Dropdown.Value[Value] = true;
+                                else
+                                    Dropdown.Value[Value] = nil;
+                                end;
                             else
-                                Dropdown.Value = nil;
+                                Selected = Try;
+
+                                if Selected then
+                                    Dropdown.Value = Value;
+                                else
+                                    Dropdown.Value = nil;
+                                end;
+
+                                for _, OtherButton in next, Buttons do
+                                    OtherButton:UpdateButton(false);
+                                end;
                             end;
 
-                            for _, OtherButton in next, Buttons do
-                                OtherButton:UpdateButton(false);
-                            end;
+                            Table:UpdateButton(false);
+                            Dropdown:Display();
+
+                            Library:SafeCallback(Dropdown.Callback, Dropdown.Value);
+                            Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
+
+                            Library:AttemptSave();
                         end;
-
-                        Table:UpdateButton(false);
-                        Dropdown:Display();
-
-                        Library:SafeCallback(Dropdown.Callback, Dropdown.Value);
-                        Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
-
-                        Library:AttemptSave();
                     end;
-                end)
+                end);
 
                 Table:UpdateButton(true);
                 Dropdown:Display();
@@ -3145,38 +3045,28 @@ do
             Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
         end;
 
-        BindClickOnly(DropdownOuter, function()
-            if ListOuter.Visible then
-                Dropdown:CloseDropdown();
-            else
-                Dropdown:OpenDropdown();
-            end
-        end, { CheckOpened = true })
-
-        local ddOutsideStart = nil
+        DropdownOuter.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
+                if ListOuter.Visible then
+                    Dropdown:CloseDropdown();
+                else
+                    Dropdown:OpenDropdown();
+                end;
+            end;
+        end);
         InputService.InputBegan:Connect(function(Input)
             if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
-                ddOutsideStart = Input.Position
-            end
-        end)
-
-        InputService.InputEnded:Connect(function(Input)
-            if Library.ActiveDragLock then return end
-            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
-                if ddOutsideStart and (Input.Position - ddOutsideStart).Magnitude > (Library.ClickThreshold or 8) then
-                    ddOutsideStart = nil
-                    return
-                end
-                ddOutsideStart = nil
                 local AbsPos, AbsSize = ListOuter.AbsolutePosition, ListOuter.AbsoluteSize;
-                local px, py = Input.Position.X, Input.Position.Y
-                if ListOuter.Visible and (px < AbsPos.X or px > AbsPos.X + AbsSize.X or py < AbsPos.Y or py > AbsPos.Y + AbsSize.Y) then
+
+                if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
+                    or Mouse.Y < (AbsPos.Y - 20 - 1) or Mouse.Y > AbsPos.Y + AbsSize.Y then
+
                     Dropdown:CloseDropdown();
                 end;
             end;
         end);
-
         Dropdown:BuildDropdownList();
         Dropdown:Display();
 
@@ -4253,11 +4143,13 @@ function Library:CreateWindow(...)
 
                     BoxOuter.Size = UDim2.new(1, 0, 0, 20 + Size + 2 + 2);
                 end;
-
-                BindClickOnly(Button, function()
-                    Tab:Show(false);
-                    Tab:Resize();
-                end, { CheckOpened = true })
+                Button.InputBegan:Connect(function(Input)
+                    if Library.ActiveDragLock then return end
+                    if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
+                        Tab:Show(false);
+                        Tab:Resize();
+                    end;
+                end);
 
                 Tab.Container = Container;
                 Tabbox.Tabs[Name] = Tab;
@@ -4286,10 +4178,12 @@ function Library:CreateWindow(...)
             return Tab:AddTabbox({ Name = Name, Side = 2; });
         end;
 
-        BindClickOnly(TabButton, function()
-            Tab:ShowTab(false);
-        end)
-
+        TabButton.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
+            if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
+                Tab:ShowTab(false);
+            end;
+        end);
         if #TabContainer:GetChildren() == 1 then
             Tab:ShowTab(true);
         end;
@@ -4578,7 +4472,7 @@ if InputService.TouchEnabled then
         InputService.InputChanged:Connect(function(input)
             if input == dragInput and dragging and not Library.ActiveDragLock then
                 local delta = input.Position - dragStart
-                if delta.Magnitude > 5 then
+                if delta.Magnitude > 3 then
                     hasMoved = true
                 end
                 if IsUnlocked and hasMoved then
