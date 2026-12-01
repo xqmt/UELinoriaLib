@@ -72,9 +72,9 @@ local ActiveTweens = setmetatable({}, { __mode = 'k' })
 function Library:Tween(Inst, Time, Props, Style, Direction)
     if not Inst or not Inst.Parent then return end
     ActiveTweens[Inst] = ActiveTweens[Inst] or {}
-    for oldTween in pairs(ActiveTweens[Inst]) do
-        pcall(function() oldTween:Cancel() end)
-        ActiveTweens[Inst][oldTween] = nil
+    for activeTween, _ in next, ActiveTweens[Inst] do
+        pcall(function() activeTween:Cancel() end)
+        ActiveTweens[Inst][activeTween] = nil
     end
     local info = TweenInfo.new(
         Time or 0.15,
@@ -156,13 +156,16 @@ function Library:UpdateBlur()
         Library.BlurEffect.Enabled = true
         Library:Tween(Library.BlurEffect, 0.2, { Size = Library.BlurSize }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
     else
-        local tween = Library:Tween(Library.BlurEffect, 0.2, { Size = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-        task.delay(0.2, function()
-            if not (Library.UseBlur and Library.Toggled) then
-                Library.BlurEffect.Enabled = false
-            end
-        end)
-        return tween
+        local blurTween = Library:Tween(Library.BlurEffect, 0.2, { Size = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        if blurTween then
+            blurTween.Completed:Once(function()
+                if not (Library.UseBlur and Library.Toggled) then
+                    Library.BlurEffect.Enabled = false
+                end
+            end)
+        else
+            Library.BlurEffect.Enabled = false
+        end
     end
 end
 
@@ -1056,7 +1059,6 @@ do
                 ColorPicker:SetValueRGB(Library.ColorClipboard)
             end)
 
-
             ContextMenu:AddOption('Copy HEX', function()
                 pcall(setclipboard, ColorPicker.Value:ToHex())
                 Library:Notify('Copied hex code to clipboard!', 2)
@@ -1066,7 +1068,6 @@ do
                 pcall(setclipboard, table.concat({ math.floor(ColorPicker.Value.R * 255), math.floor(ColorPicker.Value.G * 255), math.floor(ColorPicker.Value.B * 255) }, ', '))
                 Library:Notify('Copied RGB values to clipboard!', 2)
             end)
-
         end
 
         Library:AddToRegistry(PickerFrameInner, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
@@ -2481,7 +2482,6 @@ do
                 return math.floor(Value);
             end;
 
-
             return tonumber(string.format('%.' .. Slider.Rounding .. 'f', Value))
         end;
         function Slider:GetValueFromXOffset(X, trackW)
@@ -2554,7 +2554,7 @@ do
         return Slider;
     end;
 
-    -- [SMOOTH + FIXED TEXT COLOR] Dropdown
+    -- [SMOOTH] Dropdown (Fixed TextColor3 sync)
     function Funcs:AddDropdown(Idx, Info)
         if Info.SpecialType == 'Player' then
             Info.Values = GetPlayersString();
@@ -2645,18 +2645,13 @@ do
         });
         local ItemList = Library:CreateLabel({
             Position = UDim2.new(0, 5, 0, 0);
-            Size = UDim2.new(1, -24, 1, 0);
+            Size = UDim2.new(1, -5, 1, 0);
             TextSize = Library.FontSize;
             Text = '--';
-            TextColor3 = Library.FontColor;
             TextXAlignment = Enum.TextXAlignment.Left;
-            TextTruncate = Enum.TextTruncate.AtEnd;
-            TextWrapped = false;
+            TextWrapped = true;
             ZIndex = 7;
             Parent = DropdownInner;
-        });
-        Library:AddToRegistry(ItemList, {
-            TextColor3 = 'FontColor';
         });
         Library:OnHighlight(DropdownOuter, DropdownOuter,
             { BorderColor3 = 'AccentColor' },
@@ -2727,38 +2722,31 @@ do
             Parent = Scrolling;
         });
 
+        local AllOptionButtons = {};
+
         function Dropdown:Display()
             local Values = Dropdown.Values;
             local Str = '';
 
             if Info.Multi then
-                for _, Value in next, Values do
-                    if Dropdown.Value and Dropdown.Value[Value] then
+                for Idx, Value in next, Values do
+                    if Dropdown.Value[Value] then
                         Str = Str .. Value .. ', ';
                     end;
                 end;
 
-                if #Str >= 2 then
-                    Str = Str:sub(1, #Str - 2);
-                end
+                Str = Str:sub(1, #Str - 2);
             else
                 Str = Dropdown.Value or '';
             end;
 
             ItemList.Text = (Str == '' and '--' or Str);
-            ItemList.TextColor3 = Library.FontColor;
-            if Library.RegistryMap[ItemList] then
-                Library.RegistryMap[ItemList].Properties.TextColor3 = 'FontColor';
-            end
         end;
-
         function Dropdown:GetActiveValues()
             if Info.Multi then
                 local T = {};
                 for Value, Bool in next, Dropdown.Value do
-                    if Bool then
-                        table.insert(T, Value);
-                    end
+                    table.insert(T, Value);
                 end;
 
                 return T;
@@ -2767,17 +2755,9 @@ do
             end;
         end;
 
-        local AllOptionButtons = {};
-
-        function Dropdown:RefreshTextColors()
-            for _, opt in next, AllOptionButtons do
-                opt:ApplyColor(true);
-            end
-            Dropdown:Display();
-        end;
-
         function Dropdown:BuildDropdownList()
             local Values = Dropdown.Values;
+            local Buttons = {};
             table.clear(AllOptionButtons);
 
             for _, Element in next, Scrolling:GetChildren() do
@@ -2788,8 +2768,8 @@ do
 
             local Count = 0;
 
-            for _, Value in next, Values do
-                local Opt = {};
+            for Idx, Value in next, Values do
+                local Table = {};
                 Count = Count + 1;
 
                 local Button = Library:Create('Frame', {
@@ -2805,16 +2785,13 @@ do
                     BackgroundColor3 = 'MainColor';
                     BorderColor3 = 'OutlineColor';
                 });
-
                 local ButtonLabel = Library:CreateLabel({
                     Active = false;
                     Size = UDim2.new(1, -6, 1, 0);
                     Position = UDim2.new(0, 6, 0, 0);
                     TextSize = Library.FontSize;
-                    Text = tostring(Value);
+                    Text = Value;
                     TextXAlignment = Enum.TextXAlignment.Left;
-                    TextTruncate = Enum.TextTruncate.AtEnd;
-                    TextWrapped = false;
                     ZIndex = 25;
                     Parent = Button;
                 });
@@ -2823,73 +2800,86 @@ do
                     { BorderColor3 = 'AccentColor', ZIndex = 24 },
                     { BorderColor3 = 'OutlineColor', ZIndex = 23 }
                 );
+                local Selected;
 
-                local function IsSelected()
-                    if Info.Multi then
-                        return Dropdown.Value and Dropdown.Value[Value] == true;
-                    else
-                        return Dropdown.Value == Value;
-                    end;
+                if Info.Multi then
+                    Selected = Dropdown.Value[Value];
+                else
+                    Selected = Dropdown.Value == Value;
                 end;
 
-                function Opt:ApplyColor(instant)
-                    local selected = IsSelected();
-                    local colorKey = selected and 'AccentColor' or 'FontColor';
-                    local targetColor = Library[colorKey];
+                function Table:UpdateButton(instant)
+                    if Info.Multi then
+                        Selected = Dropdown.Value[Value] == true;
+                    else
+                        Selected = (Dropdown.Value == Value);
+                    end;
+
+                    local colorKey = Selected and 'AccentColor' or 'FontColor';
+                    local targetTextColor = Library[colorKey];
 
                     if Library.RegistryMap[ButtonLabel] then
                         Library.RegistryMap[ButtonLabel].Properties.TextColor3 = colorKey;
-                    end
+                    end;
 
                     if instant then
-                        ButtonLabel.TextColor3 = targetColor;
+                        if ActiveTweens[ButtonLabel] then
+                            for t, _ in next, ActiveTweens[ButtonLabel] do
+                                pcall(function() t:Cancel() end)
+                                ActiveTweens[ButtonLabel][t] = nil
+                            end
+                        end
+                        ButtonLabel.TextColor3 = targetTextColor;
                     else
-                        Library:Tween(ButtonLabel, 0.12, { TextColor3 = targetColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                        Library:Tween(ButtonLabel, 0.12, { TextColor3 = targetTextColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                     end
-                end;
-
-                function Opt:UpdateButton()
-                    Opt:ApplyColor(false);
                 end;
 
                 ButtonLabel.InputBegan:Connect(function(Input)
                     if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
-                        local currentlySelected = IsSelected();
-                        local nextState = not currentlySelected;
+                        local Try = not Selected;
 
-                        if #Dropdown:GetActiveValues() == 1 and (not nextState) and (not Info.AllowNull) then
-                            Opt:ApplyColor(true);
-                            return;
-                        end;
-
-                        if Info.Multi then
-                            Dropdown.Value = Dropdown.Value or {};
-                            if nextState then
-                                Dropdown.Value[Value] = true;
-                            else
-                                Dropdown.Value[Value] = nil;
-                            end;
-                            Opt:UpdateButton();
+                        if Dropdown:GetActiveValues() == 1 and (not Try) and (not Info.AllowNull) then
                         else
-                            Dropdown.Value = nextState and Value or nil;
-                            for _, OtherOpt in next, AllOptionButtons do
-                                OtherOpt:UpdateButton();
+                            if Info.Multi then
+                                Selected = Try;
+
+                                if Selected then
+                                    Dropdown.Value[Value] = true;
+                                else
+                                    Dropdown.Value[Value] = nil;
+                                end;
+                            else
+                                Selected = Try;
+
+                                if Selected then
+                                    Dropdown.Value = Value;
+                                else
+                                    Dropdown.Value = nil;
+                                end;
+
+                                for _, OtherButton in next, Buttons do
+                                    OtherButton:UpdateButton(false);
+                                end;
                             end;
+
+                            Table:UpdateButton(false);
+                            Dropdown:Display();
+
+                            Library:SafeCallback(Dropdown.Callback, Dropdown.Value);
+                            Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
+
+                            Library:AttemptSave();
                         end;
-
-                        Dropdown:Display();
-
-                        Library:SafeCallback(Dropdown.Callback, Dropdown.Value);
-                        Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
-
-                        Library:AttemptSave();
                     end;
                 end);
 
-                Opt:ApplyColor(true);
-                table.insert(AllOptionButtons, Opt);
-            end;
+                Table:UpdateButton(true);
+                Dropdown:Display();
 
+                Buttons[Button] = Table;
+                table.insert(AllOptionButtons, Table);
+            end;
             Scrolling.CanvasSize = UDim2.fromOffset(0, (Count * 20) + 1);
 
             local Y = math.clamp(Count * 20, 0, MAX_DROPDOWN_ITEMS * 20) + 1;
@@ -2902,22 +2892,16 @@ do
             end;
 
             Dropdown:BuildDropdownList();
-            Dropdown:Display();
         end;
 
         local dropdownTweenToken = 0
         function Dropdown:OpenDropdown()
-            for Frame, _ in next, Library.OpenedFrames do
-                if Frame ~= ListOuter and Frame.Name == 'DropdownList' and Frame:GetAttribute('CloseFunc') then
-                    Frame:GetAttribute('CloseFunc')()
-                end
-            end
-
             dropdownTweenToken = dropdownTweenToken + 1
             local token = dropdownTweenToken
+            for _, optBtn in ipairs(AllOptionButtons) do
+                optBtn:UpdateButton(true)
+            end
             RecalculateListPosition()
-            Dropdown:RefreshTextColors()
-
             local w = DropdownOuter.AbsoluteSize.X
             ListOuter.Size = UDim2.fromOffset(w, 0)
             ListOuter.Visible = true;
@@ -2948,11 +2932,6 @@ do
             end
         end;
 
-        ListOuter.Name = 'DropdownList'
-        ListOuter:SetAttribute('CloseFunc', function()
-            Dropdown:CloseDropdown()
-        end)
-
         function Dropdown:OnChanged(Func)
             Dropdown.Changed = Func;
             Func(Dropdown.Value);
@@ -2961,13 +2940,11 @@ do
         function Dropdown:SetValue(Val)
             if Dropdown.Multi then
                 local nTable = {};
-                if type(Val) == 'table' then
-                    for Value, Bool in next, Val do
-                        if Bool and table.find(Dropdown.Values, Value) then
-                            nTable[Value] = true
-                        end;
+                for Value, Bool in next, Val do
+                    if table.find(Dropdown.Values, Value) then
+                        nTable[Value] = true
                     end;
-                end
+                end;
 
                 Dropdown.Value = nTable;
             else
@@ -2979,7 +2956,6 @@ do
             end;
 
             Dropdown:BuildDropdownList();
-            Dropdown:Display();
 
             Library:SafeCallback(Dropdown.Callback, Dropdown.Value);
             Library:SafeCallback(Dropdown.Changed, Dropdown.Value);
@@ -2994,21 +2970,17 @@ do
                 end;
             end;
         end);
-        Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
+        InputService.InputBegan:Connect(function(Input)
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 local AbsPos, AbsSize = ListOuter.AbsolutePosition, ListOuter.AbsoluteSize;
-                local DropPos, DropSize = DropdownOuter.AbsolutePosition, DropdownOuter.AbsoluteSize;
 
-                local overList = Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
-                    and Mouse.Y >= AbsPos.Y and Mouse.Y <= AbsPos.Y + AbsSize.Y;
-                local overDrop = Mouse.X >= DropPos.X and Mouse.X <= DropPos.X + DropSize.X
-                    and Mouse.Y >= DropPos.Y and Mouse.Y <= DropPos.Y + DropSize.Y;
+                if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
+                    or Mouse.Y < (AbsPos.Y - 20 - 1) or Mouse.Y > AbsPos.Y + AbsSize.Y then
 
-                if not overList and not overDrop then
                     Dropdown:CloseDropdown();
                 end;
             end;
-        end));
+        end);
         Dropdown:BuildDropdownList();
         Dropdown:Display();
 
@@ -3053,7 +3025,6 @@ do
 
         return Dropdown;
     end;
-
     function Funcs:AddDependencyBox()
         local Depbox = {
             Dependencies = {};
@@ -3501,7 +3472,7 @@ function Library:CreateWindow(...)
 
     if type(Config.Title) ~= 'string' then Config.Title = 'No title' end
     if type(Config.TabPadding) ~= 'number' then Config.TabPadding = 0 end
-    if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.22 end
+    if type(Config.MenuFadeTime) ~= 'number' then Config.MenuFadeTime = 0.2 end
 
     if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(550, 600) end
     if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50) end
@@ -3537,12 +3508,6 @@ function Library:CreateWindow(...)
         ZIndex = 1;
         Parent = ScreenGui;
     });
-
-    local WindowScale = Library:Create('UIScale', {
-        Scale = 0.94,
-        Parent = Outer,
-    });
-
     Library:MakeDraggable(Outer, 25, true);
 
     if Config.Resizable then
@@ -3668,11 +3633,9 @@ function Library:CreateWindow(...)
         BackgroundColor3 = 'MainColor';
         BorderColor3 = 'OutlineColor';
     });
-
     function Window:SetWindowTitle(Title)
         WindowLabel.Text = Title;
     end;
-
     function Window:AddTab(Name)
         local Tab = {
             Groupboxes = {};
@@ -3768,7 +3731,6 @@ function Library:CreateWindow(...)
             end);
         end;
 
-        -- [SMOOTH] ShowTab & HideTab
         local tabAnimToken = 0
         function Tab:ShowTab(instant)
             tabAnimToken = tabAnimToken + 1
@@ -4011,7 +3973,6 @@ function Library:CreateWindow(...)
                     Parent = Container;
                 });
 
-                -- [SMOOTH] Tabbox Show & Hide
                 local subTabToken = 0
                 function Tab:Show(instant)
                     subTabToken = subTabToken + 1
@@ -4149,37 +4110,52 @@ function Library:CreateWindow(...)
         Parent = ScreenGui;
     });
 
-    -- [SMOOTH OPEN/CLOSE UI]
-    local uiToggleToken = 0
-    local function CloseAllOpenedPopups()
-        for Frame, _ in next, Library.OpenedFrames do
-            local closeFn = Frame:GetAttribute('CloseFunc')
-            if type(closeFn) == 'function' then
-                closeFn()
-            else
-                Frame.Visible = false
-            end
-            Library.OpenedFrames[Frame] = nil
-        end
-    end
+    -- [SMOOTH] Open / Close UI Toggle
+    local toggleAnimToken = 0
+    local baseWindowSize = Config.Size
+    local baseWindowPos = Config.Position
 
-    function Library:Toggle(instant)
+    function Library:Toggle()
         Library.Toggled = not Library.Toggled;
         ModalElement.Modal = Library.Toggled;
 
-        uiToggleToken = uiToggleToken + 1
-        local token = uiToggleToken
-        local duration = instant and 0 or (Config.MenuFadeTime or 0.22)
+        toggleAnimToken = toggleAnimToken + 1
+        local token = toggleAnimToken
+
+        local fadeTime = math.clamp(Config.MenuFadeTime or 0.18, 0.08, 0.45)
 
         if Library.Toggled then
-            Outer.Visible = true;
-            if instant then
-                WindowScale.Scale = 1;
-            else
-                WindowScale.Scale = 0.94;
-                Library:Tween(WindowScale, duration, { Scale = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
-            end
-            Library:UpdateBlur();
+            local targetSize = UDim2.fromOffset(Outer.Size.X.Offset > 0 and Outer.Size.X.Offset or baseWindowSize.X.Offset,
+                                              Outer.Size.Y.Offset > 0 and Outer.Size.Y.Offset or baseWindowSize.Y.Offset)
+            baseWindowSize = targetSize
+
+            local currentPos = Outer.Position
+            local startPos = UDim2.new(
+                currentPos.X.Scale,
+                currentPos.X.Offset,
+                currentPos.Y.Scale,
+                currentPos.Y.Offset + 10
+            )
+            local endPos = UDim2.new(
+                currentPos.X.Scale,
+                currentPos.X.Offset,
+                currentPos.Y.Scale,
+                currentPos.Y.Offset
+            )
+
+            Outer.Size = UDim2.fromOffset(
+                math.max(targetSize.X.Offset - 16, 40),
+                math.max(targetSize.Y.Offset - 16, 40)
+            )
+            Outer.Position = startPos
+            Outer.Visible = true
+
+            Library:Tween(Outer, fadeTime, {
+                Size = targetSize,
+                Position = endPos,
+            }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+            Library:UpdateBlur()
 
             task.spawn(function()
                 local State = InputService.MouseIconEnabled;
@@ -4218,25 +4194,45 @@ function Library:CreateWindow(...)
                 CursorOutline:Remove();
             end);
         else
-            CloseAllOpenedPopups();
-            Library:UpdateBlur();
-
-            if instant then
-                WindowScale.Scale = 0.94;
-                Outer.Visible = false;
-            else
-                local closeTween = Library:Tween(WindowScale, duration * 0.85, { Scale = 0.94 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
-                if closeTween then
-                    closeTween.Completed:Once(function()
-                        if uiToggleToken == token and not Library.Toggled then
-                            Outer.Visible = false;
-                        end
-                    end)
-                else
-                    Outer.Visible = false;
-                end
+            for Frame, _ in next, Library.OpenedFrames do
+                Frame.Visible = false;
+                Library.OpenedFrames[Frame] = nil;
             end
-        end;
+
+            local currentSize = Outer.Size
+            local currentPos = Outer.Position
+            local closeSize = UDim2.fromOffset(
+                math.max(currentSize.X.Offset - 16, 40),
+                math.max(currentSize.Y.Offset - 16, 40)
+            )
+            local closePos = UDim2.new(
+                currentPos.X.Scale,
+                currentPos.X.Offset,
+                currentPos.Y.Scale,
+                currentPos.Y.Offset + 10
+            )
+
+            local closeTween = Library:Tween(Outer, fadeTime * 0.85, {
+                Size = closeSize,
+                Position = closePos,
+            }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+            Library:UpdateBlur()
+
+            if closeTween then
+                closeTween.Completed:Once(function()
+                    if toggleAnimToken == token and not Library.Toggled then
+                        Outer.Visible = false
+                        Outer.Size = currentSize
+                        Outer.Position = currentPos
+                    end
+                end)
+            else
+                Outer.Visible = false
+                Outer.Size = currentSize
+                Outer.Position = currentPos
+            end
+        end
     end
 
     Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
@@ -4253,7 +4249,7 @@ function Library:CreateWindow(...)
         end
     end))
 
-    if Config.AutoShow then task.spawn(Library.Toggle, true) end
+    if Config.AutoShow then task.spawn(Library.Toggle) end
 
     Window.Holder = Outer;
     return Window;
