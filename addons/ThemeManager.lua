@@ -14,6 +14,9 @@ local ThemeManager = {} do
 		['Tokyo Night'] 	= { 6, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"191925","AccentColor":"6759b3","BackgroundColor":"16161f","OutlineColor":"323232"}') },
 		['Ubuntu'] 			= { 7, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"3e3e3e","AccentColor":"e2581e","BackgroundColor":"323232","OutlineColor":"191919"}') },
 		['Quartz'] 			= { 8, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"232330","AccentColor":"426e87","BackgroundColor":"1d1b26","OutlineColor":"27232f"}') },
+		['Sakura Glass'] 	= { 9, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"141115","AccentColor":"ffb7c5","BackgroundColor":"0e0c0f","OutlineColor":"292126"}') },
+		['Obsidian Ice'] 	= { 10, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"10141c","AccentColor":"8cb0ff","BackgroundColor":"0a0d12","OutlineColor":"1e2636"}') },
+		['Vanta Noir'] 		= { 11, httpService:JSONDecode('{"FontColor":"ffffff","MainColor":"111111","AccentColor":"f2f2f2","BackgroundColor":"080808","OutlineColor":"222222"}') },
 	}
 
 	function ThemeManager:ApplyTheme(theme)
