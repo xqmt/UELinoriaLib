@@ -800,9 +800,9 @@ do
 
         local HueBoxOuter = Library:Create('Frame', {
             BorderColor3 = Color3.new(0, 0, 0);
-            Position = UDim2.fromOffset(4, 228),
-            Size = UDim2.new(0.5, -6, 0, 20),
-            ZIndex = 18,
+            Position = UDim2.fromOffset(4, 228);
+            Size = UDim2.new(0.5, -6, 0, 20);
+            ZIndex = 18;
             Parent = PickerFrameInner;
         });
         local HueBoxInner = Library:Create('Frame', {
@@ -3995,25 +3995,14 @@ if InputService.TouchEnabled then
         })
         Library:AddToRegistry(Outer, { BackgroundColor3 = 'OutlineColor' })
 
-        local AccentFrame = Library:Create('Frame', {
-            Name             = name .. "Accent",
-            BackgroundColor3 = Library.AccentColor,
-            BorderSizePixel  = 0,
-            Position         = UDim2.new(0, 1, 0, 1),
-            Size             = UDim2.new(1, -2, 1, -2),
-            ZIndex           = 301,
-            Parent           = Outer,
-        })
-        Library:AddToRegistry(AccentFrame, { BackgroundColor3 = 'AccentColor' })
-
         local Inner = Library:Create('Frame', {
             Name             = name .. "Inner",
             BackgroundColor3 = Color3.fromRGB(8, 8, 12),
             BorderSizePixel  = 0,
             Position         = UDim2.new(0, 1, 0, 1),
             Size             = UDim2.new(1, -2, 1, -2),
-            ZIndex           = 302,
-            Parent           = AccentFrame,
+            ZIndex           = 301,
+            Parent           = Outer,
         })
 
         local GradientOverlay = Library:Create('Frame', {
@@ -4021,7 +4010,7 @@ if InputService.TouchEnabled then
             BackgroundColor3 = Color3.new(1, 1, 1), 
             BorderSizePixel  = 0,
             Size             = UDim2.new(1, 0, 1, 0),
-            ZIndex           = 303,
+            ZIndex           = 302,
             Parent           = Inner,
         })
         Library:Create('UIGradient', {
@@ -4043,16 +4032,16 @@ if InputService.TouchEnabled then
         )
 
         local Btn = Library:Create('TextButton', {
-            Name                = name .. "Btn",
+            Name                 = name .. "Btn",
             BackgroundTransparency = 1,
-            Size                = UDim2.new(1, 0, 1, 0),
-            Font                = Enum.Font.Code,
-            Text                = text,
-            TextColor3          = Color3.fromRGB(255, 255, 255),
-            TextSize            = Library.FontSize - 1,
-            ZIndex              = 304,
-            Parent              = Inner,
-            Active              = true,
+            Size                 = UDim2.new(1, 0, 1, 0),
+            Font                 = Enum.Font.Code,
+            Text                 = text,
+            TextColor3           = Color3.fromRGB(255, 255, 255),
+            TextSize             = Library.FontSize - 1,
+            ZIndex               = 303,
+            Parent               = Inner,
+            Active               = true,
         })
 
         return Outer, Btn
