@@ -23,6 +23,11 @@ local Options = {};
 getgenv().Toggles = Toggles;
 getgenv().Options = Options;
 
+local MonoPalette = {
+    RowStart = Color3.fromRGB(9, 9, 9),
+    WhiteBright = Color3.fromRGB(255, 255, 255),
+};
+
 local Library = {
     Registry = {};
     RegistryMap = {};
@@ -56,12 +61,36 @@ local Library = {
 
     NotifyConfig = {
         Alignment = 'Left';
-        BarSide   = 'Left';
+        BarSide   = 'Top';
         PositionX = 0;
         PositionY = 40;
     };
 };
 
+local function CreateGradientHeaderLine(parent, name, posOffset, colorStart, colorMid, colorEnd, transparency, widthOffset)
+    local line = Instance.new("Frame")
+    line.Name = name or "GradientHeaderLine"
+    line.Size = UDim2.new(1, widthOffset or -28, 0, 1)
+    line.Position = posOffset or UDim2.fromOffset(14, 0)
+    line.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    line.BackgroundTransparency = transparency or 0.15
+    line.BorderSizePixel = 0
+    line.ZIndex = (parent.ZIndex or 1) + 1
+    line.Parent = parent
+
+    local grad = Instance.new("UIGradient")
+    grad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, colorStart or Color3.fromRGB(9, 9, 9)),
+        ColorSequenceKeypoint.new(0.5, colorMid or Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, colorEnd or Color3.fromRGB(9, 9, 9)),
+    })
+    grad.Rotation = 0
+    grad.Parent = line
+
+    return line, grad
+end
+
+Library.CreateGradientHeaderLine = CreateGradientHeaderLine;
 Library.KeyPickerList = {};
 
 Library.BlurEffect = Instance.new("BlurEffect")
@@ -2886,6 +2915,7 @@ do
         return Funcs[Key](...);
     end;
 end;
+
 do
     Library.NotificationArea = Library:Create('Frame', {
         BackgroundTransparency = 1;
@@ -2900,6 +2930,23 @@ do
         SortOrder = Enum.SortOrder.LayoutOrder;
         Parent = Library.NotificationArea;
     });
+
+    Library.CenterNotificationArea = Library:Create('Frame', {
+        BackgroundTransparency = 1;
+        AnchorPoint = Vector2.new(0.5, 0);
+        Position = UDim2.new(0.5, 50, 0, 65);
+        Size = UDim2.new(0, 320, 1, -65);
+        ZIndex = 105;
+        Parent = ScreenGui;
+    });
+    Library.CenterNotifLayout = Library:Create('UIListLayout', {
+        Padding = UDim.new(0, 4);
+        FillDirection = Enum.FillDirection.Vertical;
+        SortOrder = Enum.SortOrder.LayoutOrder;
+        HorizontalAlignment = Enum.HorizontalAlignment.Center;
+        Parent = Library.CenterNotificationArea;
+    });
+
     local function Library_UpdateNotifAlignment()
         local cfg = Library.NotifyConfig
         local area = Library.NotificationArea
@@ -3003,16 +3050,27 @@ do
         BackgroundColor3 = 'MainColor';
         BorderColor3 = 'OutlineColor';
     }, true);
-    local ColorFrame = Library:Create('Frame', {
-        BackgroundColor3 = Library.AccentColor;
-        BorderSizePixel = 0;
-        Size = UDim2.new(1, 0, 0, 2);
-        ZIndex = 102;
-        Parent = KeybindInner;
-    });
-    Library:AddToRegistry(ColorFrame, {
-        BackgroundColor3 = 'AccentColor';
+
+    local _, KeybindTopGrad = CreateGradientHeaderLine(
+        KeybindInner,
+        "KeybindTopBar",
+        UDim2.fromOffset(6, 0),
+        MonoPalette.RowStart,
+        Library.AccentColor,
+        MonoPalette.RowStart,
+        0.15,
+        -12
+    );
+    Library:AddToRegistry(KeybindTopGrad, {
+        Color = function()
+            return ColorSequence.new({
+                ColorSequenceKeypoint.new(0, MonoPalette.RowStart),
+                ColorSequenceKeypoint.new(0.5, Library.AccentColor),
+                ColorSequenceKeypoint.new(1, MonoPalette.RowStart),
+            })
+        end
     }, true);
+
     local KeybindLabel = Library:CreateLabel({
         Size = UDim2.new(1, 0, 0, 20);
         Position = UDim2.fromOffset(5, 2),
@@ -3073,46 +3131,44 @@ function Library:SetWatermark(Text)
 
     Library.WatermarkText.Text = Text;
 end;
-function Library:Notify(Text, Time)
-    local cfg     = Library.NotifyConfig
-    local barSide = cfg.BarSide   or 'Left'    
-    local align   = cfg.Alignment or 'Left'    
+
+local function BuildNotifyItem(Text, Time, parentArea, barSide, align, forceTopBar)
+    barSide = forceTopBar and 'Top' or (barSide or 'Top')
+    align = align or 'Left'
 
     local XSize, YSize = Library:GetTextBounds(Text, Library.Font, Library.FontSize)
     YSize = YSize + 7
 
-    local BAR_THIN  = 3   
-    local BAR_THICK = 3   
+    local BAR_THIN  = 3
+    local BAR_THICK = 2
 
-    local innerPosX  = (barSide == 'Left')   and 1 or 1
-    local innerPosY  = (barSide == 'Top')    and BAR_THICK or 1
-    local innerSizeW = (barSide == 'Left' or barSide == 'Right') and -2 or -2
+    local innerPosX  = 1
+    local innerPosY  = (barSide == 'Top') and BAR_THICK or 1
+    local innerSizeW = -2
     local innerSizeH = (barSide == 'Top' or barSide == 'Bottom') and -(BAR_THICK + 1) or -2
 
-    local labelPosX  = (barSide == 'Left')  and BAR_THIN + 2 or 4
+    local labelPosX  = (barSide == 'Left') and BAR_THIN + 2 or 4
     local labelSizeW = (barSide == 'Left' or barSide == 'Right') and -(BAR_THIN + 4) or -4
 
     local outerAnchor = Vector2.new(0, 0)
     local outerPosX   = 0
     if align == 'Center' then
         outerAnchor = Vector2.new(0.5, 0)
-        outerPosX   = 0  
+        outerPosX   = 0.5
     elseif align == 'Right' then
         outerAnchor = Vector2.new(1, 0)
-        outerPosX   = 0
+        outerPosX   = 1
     end
 
     local NotifyOuter = Library:Create('Frame', {
         BackgroundTransparency = 1;
         AnchorPoint = outerAnchor;
         BorderColor3 = Color3.new(0, 0, 0);
-        Position     = (align == 'Center')
-            and UDim2.new(0.5, 0, 0, 0)
-            or  (align == 'Right' and UDim2.new(1, 0, 0, 0) or UDim2.new(0, 0, 0, 0));
+        Position     = UDim2.new(outerPosX, 0, 0, 0);
         Size = UDim2.new(0, 0, 0, YSize);
         ClipsDescendants = true;
         ZIndex = 100;
-        Parent = Library.NotificationArea;
+        Parent = parentArea;
     });
     local NotifyInner = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
@@ -3161,30 +3217,52 @@ function Library:Notify(Text, Time)
         ZIndex   = 103;
         Parent   = InnerFrame;
     });
-    local AccentBar = Library:Create('Frame', {
-        BackgroundColor3 = Library.AccentColor;
-        BorderSizePixel  = 0;
-        ZIndex           = 104;
-        Parent           = NotifyOuter;
-    });
-    if barSide == 'Left' then
-        AccentBar.Position = UDim2.new(0, -1, 0, -1)
-        AccentBar.Size     = UDim2.new(0, BAR_THIN, 1, 2)
-    elseif barSide == 'Right' then
-        AccentBar.Position = UDim2.new(1, -BAR_THIN + 1, 0, -1)
-        AccentBar.Size     = UDim2.new(0, BAR_THIN, 1, 2)
-    elseif barSide == 'Top' then
-        AccentBar.Position = UDim2.new(0, -1, 0, -1)
-        AccentBar.Size     = UDim2.new(1, 2, 0, BAR_THICK)
-    elseif barSide == 'Bottom' then
-        AccentBar.Position = UDim2.new(0, -1, 1, -BAR_THICK + 1)
-        AccentBar.Size     = UDim2.new(1, 2, 0, BAR_THICK)
+
+    if barSide == 'Top' or barSide == 'Center' then
+        local _, topGrad = CreateGradientHeaderLine(
+            NotifyOuter,
+            "NotifyTopBar",
+            UDim2.fromOffset(6, 0),
+            MonoPalette.RowStart,
+            Library.AccentColor,
+            MonoPalette.RowStart,
+            0.15,
+            -12
+        );
+        topGrad.Parent.ZIndex = 105;
+        Library:AddToRegistry(topGrad, {
+            Color = function()
+                return ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, MonoPalette.RowStart),
+                    ColorSequenceKeypoint.new(0.5, Library.AccentColor),
+                    ColorSequenceKeypoint.new(1, MonoPalette.RowStart),
+                })
+            end
+        }, true);
+    else
+        local AccentBar = Library:Create('Frame', {
+            BackgroundColor3 = Library.AccentColor;
+            BorderSizePixel  = 0;
+            ZIndex           = 104;
+            Parent           = NotifyOuter;
+        });
+        if barSide == 'Left' then
+            AccentBar.Position = UDim2.new(0, -1, 0, -1)
+            AccentBar.Size     = UDim2.new(0, BAR_THIN, 1, 2)
+        elseif barSide == 'Right' then
+            AccentBar.Position = UDim2.new(1, -BAR_THIN + 1, 0, -1)
+            AccentBar.Size     = UDim2.new(0, BAR_THIN, 1, 2)
+        elseif barSide == 'Bottom' then
+            AccentBar.Position = UDim2.new(0, -1, 1, -BAR_THICK + 1)
+            AccentBar.Size     = UDim2.new(1, 2, 0, BAR_THICK)
+        end
+
+        Library:AddToRegistry(AccentBar, {
+            BackgroundColor3 = 'AccentColor';
+        }, true);
     end
 
-    Library:AddToRegistry(AccentBar, {
-        BackgroundColor3 = 'AccentColor';
-    }, true);
-    local finalWidth = XSize + 8 + 4
+    local finalWidth = math.max(XSize + 16, 120)
     if barSide == 'Left' or barSide == 'Right' then
         finalWidth = finalWidth + BAR_THIN
     end
@@ -3197,6 +3275,15 @@ function Library:Notify(Text, Time)
         wait(0.4);
         NotifyOuter:Destroy();
     end);
+end
+
+function Library:Notify(Text, Time)
+    local cfg = Library.NotifyConfig
+    BuildNotifyItem(Text, Time, Library.NotificationArea, cfg.BarSide or 'Top', cfg.Alignment or 'Left', false)
+end;
+
+function Library:CenterNotify(Text, Time)
+    BuildNotifyItem(Text, Time, Library.CenterNotificationArea, 'Top', 'Center', true)
 end;
 
 function Library:CreateWindow(...)
@@ -3284,7 +3371,7 @@ function Library:CreateWindow(...)
         Text = 'Loading...',
         TextColor3 = Library.AccentColor,
         TextXAlignment = Enum.TextXAlignment.Right,
-        ZIndex = 1,
+        ZIndex = 1;
         Parent = Inner;
     });
     Library:AddToRegistry(MapNameLabel, {
@@ -3519,16 +3606,28 @@ function Library:CreateWindow(...)
             Library:AddToRegistry(BoxInner, {
                 BackgroundColor3 = 'BackgroundColor';
             });
-            local Highlight = Library:Create('Frame', {
-                BackgroundColor3 = Library.AccentColor;
-                BorderSizePixel = 0;
-                Size = UDim2.new(1, 0, 0, 2);
-                ZIndex = 5;
-                Parent = BoxInner;
+
+            local _, GroupTopGrad = CreateGradientHeaderLine(
+                BoxInner,
+                "GroupboxTopBar",
+                UDim2.fromOffset(8, 0),
+                MonoPalette.RowStart,
+                Library.AccentColor,
+                MonoPalette.RowStart,
+                0.15,
+                -16
+            );
+            GroupTopGrad.Parent.ZIndex = 5;
+            Library:AddToRegistry(GroupTopGrad, {
+                Color = function()
+                    return ColorSequence.new({
+                        ColorSequenceKeypoint.new(0, MonoPalette.RowStart),
+                        ColorSequenceKeypoint.new(0.5, Library.AccentColor),
+                        ColorSequenceKeypoint.new(1, MonoPalette.RowStart),
+                    })
+                end
             });
-            Library:AddToRegistry(Highlight, {
-                BackgroundColor3 = 'AccentColor';
-            });
+
             local GroupboxLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 18);
                 Position = UDim2.new(0, 4, 0, 2);
