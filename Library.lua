@@ -286,8 +286,30 @@ function Library:ApplyTextStroke(Inst)
     });
 end;
 
-function Library:ApplyGlow(Inst)
+function Library:ApplyGlow(Inst, ZIndex, Padding)
+    local pad = Padding or 12;
+    local glow = Library:Create('ImageLabel', {
+        Name = 'AccentGlow';
+        Parent = Inst;
+        ImageColor3 = Library.AccentColor;
+        ScaleType = Enum.ScaleType.Slice;
+        ImageTransparency = 0.72;
+        BorderColor3 = Color3.fromRGB(0, 0, 0);
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255);
+        Image = 'http://www.roblox.com/asset/?id=18245826428';
+        BackgroundTransparency = 1;
+        Position = UDim2.new(0, -pad, 0, -pad);
+        Size = UDim2.new(1, pad * 2, 1, pad * 2);
+        ZIndex = ZIndex or ((Inst.ZIndex or 1) - 1);
+        BorderSizePixel = 0;
+        SliceCenter = Rect.new(Vector2.new(21, 21), Vector2.new(79, 79));
+    });
 
+    Library:AddToRegistry(glow, {
+        ImageColor3 = 'AccentColor';
+    });
+
+    return glow;
 end;
 
 function Library:CreateLabel(Properties, IsHud)
@@ -2218,6 +2240,10 @@ do
         Library:AddToRegistry(ToggleOuter, {
             BorderColor3 = 'Black';
         });
+
+        local ToggleGlow = Library:ApplyGlow(ToggleOuter, 4, 10);
+        ToggleGlow.ImageTransparency = Toggle.Value and 0.72 or 1;
+
         local ToggleInner = Library:Create('Frame', {
             BackgroundColor3 = Library.MainColor;
             BorderColor3 = Library.OutlineColor;
@@ -2274,6 +2300,7 @@ do
         function Toggle:Display(instant)
             local targetBg = Toggle.Value and Library.AccentColor or Library.MainColor;
             local targetBorder = Toggle.Value and Library.AccentColorDark or Library.OutlineColor;
+            local targetGlowTrans = Toggle.Value and 0.72 or 1;
 
             Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = Toggle.Value and 'AccentColor' or 'MainColor';
             Library.RegistryMap[ToggleInner].Properties.BorderColor3 = Toggle.Value and 'AccentColorDark' or 'OutlineColor';
@@ -2281,10 +2308,14 @@ do
             if instant then
                 ToggleInner.BackgroundColor3 = targetBg;
                 ToggleInner.BorderColor3 = targetBorder;
+                ToggleGlow.ImageTransparency = targetGlowTrans;
             else
                 Library:Tween(ToggleInner, 0.14, {
                     BackgroundColor3 = targetBg,
                     BorderColor3 = targetBorder,
+                }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                Library:Tween(ToggleGlow, 0.14, {
+                    ImageTransparency = targetGlowTrans,
                 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
             end
         end;
@@ -2398,6 +2429,9 @@ do
             ZIndex = 7;
             Parent = SliderInner;
         });
+
+        local SliderGlow = Library:ApplyGlow(Fill, 4, 10);
+
         Library:Create('UIGradient', {
             Color = ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
@@ -2464,6 +2498,8 @@ do
             local ratio = math.clamp((Slider.Value - Slider.Min) / math.max(Slider.Max - Slider.Min, 1e-6), 0, 1);
             local X = math.ceil(ratio * trackW);
             local targetSize = UDim2.new(0, X, 1, 0);
+
+            SliderGlow.Visible = X > 0;
 
             if instant then
                 Fill.Size = targetSize;
