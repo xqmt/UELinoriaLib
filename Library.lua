@@ -92,23 +92,57 @@ function Library:Tween(Inst, Time, Props, Style, Direction)
     return tween
 end
 
+local function BlendColor(c1, c2, alpha)
+    return c1:Lerp(c2, math.clamp(alpha, 0, 1))
+end
+
+local function BuildRichGradientSequence(colorStart, colorMid, colorEnd)
+    local cStart = colorStart or MonoPalette.RowStart
+    local cMid = colorMid or Color3.fromRGB(255, 255, 255)
+    local cEnd = colorEnd or MonoPalette.RowStart
+
+    local midShoulder = BlendColor(cMid, Color3.new(1, 1, 1), 0.22)
+    local sideFadeLeft = BlendColor(cStart, cMid, 0.35)
+    local sideFadeRight = BlendColor(cEnd, cMid, 0.35)
+
+    return ColorSequence.new({
+        ColorSequenceKeypoint.new(0.00, cStart),
+        ColorSequenceKeypoint.new(0.22, sideFadeLeft),
+        ColorSequenceKeypoint.new(0.45, midShoulder),
+        ColorSequenceKeypoint.new(0.50, cMid),
+        ColorSequenceKeypoint.new(0.55, midShoulder),
+        ColorSequenceKeypoint.new(0.78, sideFadeRight),
+        ColorSequenceKeypoint.new(1.00, cEnd),
+    })
+end
+
+local function BuildLineTransparencySequence(baseAlpha)
+    local a = math.clamp(baseAlpha or 0.05, 0, 0.95)
+    local midAlpha = math.max(0, a - 0.05)
+    local edgeAlpha = math.min(1, a + 0.65)
+    return NumberSequence.new({
+        NumberSequenceKeypoint.new(0.00, edgeAlpha),
+        NumberSequenceKeypoint.new(0.20, math.min(1, a + 0.25)),
+        NumberSequenceKeypoint.new(0.50, midAlpha),
+        NumberSequenceKeypoint.new(0.80, math.min(1, a + 0.25)),
+        NumberSequenceKeypoint.new(1.00, edgeAlpha),
+    })
+end
+
 local function CreateGradientHeaderLine(parent, name, posOffset, colorStart, colorMid, colorEnd, transparency, widthOffset)
     local line = Instance.new("Frame")
     line.Name = name or "GradientHeaderLine"
-    line.Size = UDim2.new(1, widthOffset or -28, 0, 1)
+    line.Size = UDim2.new(1, widthOffset or -28, 0, 2)
     line.Position = posOffset or UDim2.fromOffset(14, 0)
     line.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    line.BackgroundTransparency = transparency or 0.15
+    line.BackgroundTransparency = 0
     line.BorderSizePixel = 0
     line.ZIndex = (parent.ZIndex or 1) + 1
     line.Parent = parent
 
     local grad = Instance.new("UIGradient")
-    grad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, colorStart or Color3.fromRGB(9, 9, 9)),
-        ColorSequenceKeypoint.new(0.5, colorMid or Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(1, colorEnd or Color3.fromRGB(9, 9, 9)),
-    })
+    grad.Color = BuildRichGradientSequence(colorStart, colorMid, colorEnd)
+    grad.Transparency = BuildLineTransparencySequence(transparency or 0.05)
     grad.Rotation = 0
     grad.Parent = line
 
@@ -123,7 +157,7 @@ local function AttachGradientTopBar(parent, name, posOffset, widthOffset, zIndex
         MonoPalette.RowStart,
         Library.AccentColor,
         MonoPalette.RowStart,
-        0.15,
+        0.04,
         widthOffset or -12
     )
     if zIndex then
@@ -131,11 +165,11 @@ local function AttachGradientTopBar(parent, name, posOffset, widthOffset, zIndex
     end
     Library:AddToRegistry(grad, {
         Color = function()
-            return ColorSequence.new({
-                ColorSequenceKeypoint.new(0, MonoPalette.RowStart),
-                ColorSequenceKeypoint.new(0.5, Library.AccentColor),
-                ColorSequenceKeypoint.new(1, MonoPalette.RowStart),
-            })
+            return BuildRichGradientSequence(
+                MonoPalette.RowStart,
+                Library.AccentColor,
+                MonoPalette.RowStart
+            )
         end
     }, isHud or false)
     return grad.Parent, grad
@@ -287,13 +321,13 @@ function Library:ApplyTextStroke(Inst)
 end;
 
 function Library:ApplyGlow(Inst, ZIndex, Padding, RegisterAccent)
-    local pad = Padding or 12;
+    local pad = Padding or 14;
     local glow = Library:Create('ImageLabel', {
         Name = 'AccentGlow';
         Parent = Inst;
-        ImageColor3 = Library.AccentColor;
+        ImageColor3 = BlendColor(Library.AccentColor, Color3.new(1, 1, 1), 0.15);
         ScaleType = Enum.ScaleType.Slice;
-        ImageTransparency = 0.72;
+        ImageTransparency = 0.42;
         BorderColor3 = Color3.fromRGB(0, 0, 0);
         BackgroundColor3 = Color3.fromRGB(255, 255, 255);
         Image = 'http://www.roblox.com/asset/?id=18245826428';
@@ -305,9 +339,21 @@ function Library:ApplyGlow(Inst, ZIndex, Padding, RegisterAccent)
         SliceCenter = Rect.new(Vector2.new(21, 21), Vector2.new(79, 79));
     });
 
+    Library:Create('UIGradient', {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0.00, 0.00),
+            NumberSequenceKeypoint.new(0.55, 0.15),
+            NumberSequenceKeypoint.new(1.00, 0.55),
+        });
+        Rotation = 90;
+        Parent = glow;
+    });
+
     if RegisterAccent ~= false then
         Library:AddToRegistry(glow, {
-            ImageColor3 = 'AccentColor';
+            ImageColor3 = function()
+                return BlendColor(Library.AccentColor, Color3.new(1, 1, 1), 0.15);
+            end;
         });
     end
 
@@ -758,9 +804,9 @@ do
         });
 
         -- Glow ที่ปุ่ม Color Picker
-        local PickerGlow = Library:ApplyGlow(DisplayFrame, 5, 8, false);
-        PickerGlow.ImageColor3 = ColorPicker.Value;
-        PickerGlow.ImageTransparency = Info.Transparency and (0.65 + ColorPicker.Transparency * 0.35) or 0.65;
+        local PickerGlow = Library:ApplyGlow(DisplayFrame, 5, 11, false);
+        PickerGlow.ImageColor3 = BlendColor(ColorPicker.Value, Color3.new(1, 1, 1), 0.15);
+        PickerGlow.ImageTransparency = Info.Transparency and (0.35 + ColorPicker.Transparency * 0.35) or 0.35;
 
         Library:Create('UIGradient', {
             Color = ColorSequence.new({
@@ -1151,8 +1197,8 @@ do
             });
 
             if PickerGlow then
-                PickerGlow.ImageColor3 = ColorPicker.Value;
-                PickerGlow.ImageTransparency = Info.Transparency and (0.65 + ColorPicker.Transparency * 0.35) or 0.65;
+                PickerGlow.ImageColor3 = BlendColor(ColorPicker.Value, Color3.new(1, 1, 1), 0.15);
+                PickerGlow.ImageTransparency = Info.Transparency and (0.35 + ColorPicker.Transparency * 0.35) or 0.35;
             end;
 
             if TransparencyBoxInner then
@@ -2253,8 +2299,8 @@ do
             Parent = Container;
         });
 
-        local ToggleGlow = Library:ApplyGlow(ToggleOuter, 4, 10);
-        ToggleGlow.ImageTransparency = Toggle.Value and 0.72 or 1;
+        local ToggleGlow = Library:ApplyGlow(ToggleOuter, 4, 12);
+        ToggleGlow.ImageTransparency = Toggle.Value and 0.38 or 1;
 
         local ToggleInner = Library:Create('Frame', {
             BackgroundColor3 = Library.MainColor;
@@ -2308,7 +2354,7 @@ do
 
         function Toggle:Display(instant)
             local targetBg = Toggle.Value and Library.AccentColor or Library.MainColor;
-            local targetGlowTrans = Toggle.Value and 0.72 or 1;
+            local targetGlowTrans = Toggle.Value and 0.38 or 1;
 
             Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = Toggle.Value and 'AccentColor' or 'MainColor';
             ToggleInner.BorderSizePixel = Toggle.Value and 0 or 1;
@@ -2435,7 +2481,8 @@ do
             Parent = SliderInner;
         });
 
-        local SliderGlow = Library:ApplyGlow(Fill, 4, 10);
+        local SliderGlow = Library:ApplyGlow(Fill, 4, 12);
+        SliderGlow.ImageTransparency = 0.45;
 
         Library:Create('UIGradient', {
             Color = ColorSequence.new({
@@ -3253,7 +3300,7 @@ do
         ZIndex = 100;
         Parent = ScreenGui;
     });
-    Library:ApplyGlow(KeybindOuter);
+    Library:ApplyGlow(KeybindOuter, 99, 14);
 
     local KeybindInner = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
@@ -3529,6 +3576,7 @@ function Library:CreateWindow(...)
         ZIndex = 1;
         Parent = ScreenGui;
     });
+    Library:ApplyGlow(Outer, 0, 16);
     Library:MakeDraggable(Outer, 25, true);
 
     if Config.Resizable then
@@ -3770,12 +3818,12 @@ function Library:CreateWindow(...)
 
             if instant then
                 TabButton.BackgroundColor3 = Library.MainColor;
-                TabIndicator.BackgroundTransparency = 0.15;
+                TabIndicator.BackgroundTransparency = 0;
                 TabFrame.Position = UDim2.new(0, 0, 0, 0);
             else
                 TabFrame.Position = UDim2.new(0, 0, 0, 6);
                 Library:Tween(TabButton, 0.16, { BackgroundColor3 = Library.MainColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
-                Library:Tween(TabIndicator, 0.16, { BackgroundTransparency = 0.15 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                Library:Tween(TabIndicator, 0.16, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                 Library:Tween(TabFrame, 0.18, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
             end
         end;
@@ -4012,12 +4060,12 @@ function Library:CreateWindow(...)
 
                     if instant then
                         Button.BackgroundColor3 = Library.BackgroundColor;
-                        TabHighlight.BackgroundTransparency = 0.15;
+                        TabHighlight.BackgroundTransparency = 0;
                         Container.Position = UDim2.new(0, 4, 0, 20);
                     else
                         Container.Position = UDim2.new(0, 4, 0, 24);
                         Library:Tween(Button, 0.15, { BackgroundColor3 = Library.BackgroundColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
-                        Library:Tween(TabHighlight, 0.15, { BackgroundTransparency = 0.15 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                        Library:Tween(TabHighlight, 0.15, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                         Library:Tween(Container, 0.16, { Position = UDim2.new(0, 4, 0, 20) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                     end
 
@@ -4310,6 +4358,7 @@ if InputService.TouchEnabled then
             Active           = true,
         })
         Library:AddToRegistry(Outer, { BackgroundColor3 = 'OutlineColor' })
+        Library:ApplyGlow(Outer, 299, 10)
 
         local Inner = Library:Create('Frame', {
             Name             = name .. "Inner",
