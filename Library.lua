@@ -90,7 +90,34 @@ local function CreateGradientHeaderLine(parent, name, posOffset, colorStart, col
     return line, grad
 end
 
+local function AttachGradientTopBar(parent, name, posOffset, widthOffset, zIndex, isHud)
+    local _, grad = CreateGradientHeaderLine(
+        parent,
+        name or "GradientTopBar",
+        posOffset or UDim2.fromOffset(6, 0),
+        MonoPalette.RowStart,
+        Library.AccentColor,
+        MonoPalette.RowStart,
+        0.15,
+        widthOffset or -12
+    )
+    if zIndex then
+        grad.Parent.ZIndex = zIndex
+    end
+    Library:AddToRegistry(grad, {
+        Color = function()
+            return ColorSequence.new({
+                ColorSequenceKeypoint.new(0, MonoPalette.RowStart),
+                ColorSequenceKeypoint.new(0.5, Library.AccentColor),
+                ColorSequenceKeypoint.new(1, MonoPalette.RowStart),
+            })
+        end
+    }, isHud or false)
+    return grad.Parent, grad
+end
+
 Library.CreateGradientHeaderLine = CreateGradientHeaderLine;
+Library.AttachGradientTopBar = AttachGradientTopBar;
 Library.KeyPickerList = {};
 
 Library.BlurEffect = Instance.new("BlurEffect")
@@ -696,8 +723,17 @@ do
             BorderSizePixel = 0;
             Size = UDim2.new(1, 0, 0, 2);
             ZIndex = 17;
+            Visible = false;
             Parent = PickerFrameInner;
         });
+        AttachGradientTopBar(
+            PickerFrameInner,
+            "PickerTopBar",
+            UDim2.fromOffset(6, 0),
+            -12,
+            18,
+            false
+        );
         local SatVibMapOuter = Library:Create('Frame', {
             BorderColor3 = Color3.new(0, 0, 0);
             Position = UDim2.new(0, 4, 0, 25);
@@ -2982,20 +3018,29 @@ do
 
     local WatermarkInner = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
-        BorderColor3 = Library.AccentColor;
+        BorderColor3 = Library.OutlineColor;
         BorderMode = Enum.BorderMode.Inset;
         Size = UDim2.new(1, 0, 1, 0);
         ZIndex = 201;
         Parent = WatermarkOuter;
     });
     Library:AddToRegistry(WatermarkInner, {
-        BorderColor3 = 'AccentColor';
-    });
+        BackgroundColor3 = 'MainColor';
+        BorderColor3 = 'OutlineColor';
+    }, true);
+    AttachGradientTopBar(
+        WatermarkOuter,
+        "WatermarkTopBar",
+        UDim2.fromOffset(6, 0),
+        -12,
+        205,
+        true
+    );
     local InnerFrame = Library:Create('Frame', {
         BackgroundColor3 = Color3.new(1, 1, 1);
         BorderSizePixel = 0;
-        Position = UDim2.new(0, 1, 0, 1);
-        Size = UDim2.new(1, -2, 1, -2);
+        Position = UDim2.new(0, 1, 0, 2);
+        Size = UDim2.new(1, -2, 1, -3);
         ZIndex = 202;
         Parent = WatermarkInner;
     });
@@ -3051,25 +3096,14 @@ do
         BorderColor3 = 'OutlineColor';
     }, true);
 
-    local _, KeybindTopGrad = CreateGradientHeaderLine(
+    AttachGradientTopBar(
         KeybindInner,
         "KeybindTopBar",
         UDim2.fromOffset(6, 0),
-        MonoPalette.RowStart,
-        Library.AccentColor,
-        MonoPalette.RowStart,
-        0.15,
-        -12
+        -12,
+        103,
+        true
     );
-    Library:AddToRegistry(KeybindTopGrad, {
-        Color = function()
-            return ColorSequence.new({
-                ColorSequenceKeypoint.new(0, MonoPalette.RowStart),
-                ColorSequenceKeypoint.new(0.5, Library.AccentColor),
-                ColorSequenceKeypoint.new(1, MonoPalette.RowStart),
-            })
-        end
-    }, true);
 
     local KeybindLabel = Library:CreateLabel({
         Size = UDim2.new(1, 0, 0, 20);
@@ -3219,26 +3253,14 @@ local function BuildNotifyItem(Text, Time, parentArea, barSide, align, forceTopB
     });
 
     if barSide == 'Top' or barSide == 'Center' then
-        local _, topGrad = CreateGradientHeaderLine(
+        AttachGradientTopBar(
             NotifyOuter,
             "NotifyTopBar",
             UDim2.fromOffset(6, 0),
-            MonoPalette.RowStart,
-            Library.AccentColor,
-            MonoPalette.RowStart,
-            0.15,
-            -12
+            -12,
+            105,
+            true
         );
-        topGrad.Parent.ZIndex = 105;
-        Library:AddToRegistry(topGrad, {
-            Color = function()
-                return ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, MonoPalette.RowStart),
-                    ColorSequenceKeypoint.new(0.5, Library.AccentColor),
-                    ColorSequenceKeypoint.new(1, MonoPalette.RowStart),
-                })
-            end
-        }, true);
     else
         local AccentBar = Library:Create('Frame', {
             BackgroundColor3 = Library.AccentColor;
@@ -3489,16 +3511,15 @@ function Library:CreateWindow(...)
             ZIndex = 1;
             Parent = TabButton;
         });
-        local TabIndicator = Library:Create('Frame', {
-            BackgroundColor3 = Library.AccentColor;
-            BorderSizePixel = 0;
-            Position = UDim2.new(0, 0, 0, 0);
-            Size = UDim2.new(1, 0, 0, 2); 
-            Visible = false; 
-            ZIndex = 4;
-            Parent = TabButton;
-        });
-        Library:AddToRegistry(TabIndicator, { BackgroundColor3 = 'AccentColor' });
+        local TabIndicator = AttachGradientTopBar(
+            TabButton,
+            "TabTopBar",
+            UDim2.fromOffset(4, 0),
+            -8,
+            4,
+            false
+        );
+        TabIndicator.Visible = false;
 
         local Blocker = Library:Create('Frame', {
             BackgroundTransparency = 1;
@@ -3607,26 +3628,14 @@ function Library:CreateWindow(...)
                 BackgroundColor3 = 'BackgroundColor';
             });
 
-            local _, GroupTopGrad = CreateGradientHeaderLine(
+            AttachGradientTopBar(
                 BoxInner,
                 "GroupboxTopBar",
                 UDim2.fromOffset(8, 0),
-                MonoPalette.RowStart,
-                Library.AccentColor,
-                MonoPalette.RowStart,
-                0.15,
-                -16
+                -16,
+                5,
+                false
             );
-            GroupTopGrad.Parent.ZIndex = 5;
-            Library:AddToRegistry(GroupTopGrad, {
-                Color = function()
-                    return ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, MonoPalette.RowStart),
-                        ColorSequenceKeypoint.new(0.5, Library.AccentColor),
-                        ColorSequenceKeypoint.new(1, MonoPalette.RowStart),
-                    })
-                end
-            });
 
             local GroupboxLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 18);
@@ -3731,17 +3740,15 @@ function Library:CreateWindow(...)
                 Library:AddToRegistry(Button, {
                     BackgroundColor3 = 'MainColor';
                 });
-                local TabHighlight = Library:Create('Frame', {
-                    BackgroundColor3 = Library.AccentColor;
-                    BorderSizePixel = 0;
-                    Size = UDim2.new(1, 0, 0, 2);
-                    Visible = false;
-                    ZIndex = 10;
-                    Parent = Button;
-                });
-                Library:AddToRegistry(TabHighlight, {
-                    BackgroundColor3 = 'AccentColor';
-                });
+                local TabHighlight = AttachGradientTopBar(
+                    Button,
+                    "TabboxTopBar",
+                    UDim2.fromOffset(4, 0),
+                    -8,
+                    10,
+                    false
+                );
+                TabHighlight.Visible = false;
                 local ButtonLabel = Library:CreateLabel({
                     Size = UDim2.new(1, 0, 1, 0);
                     TextSize = Library.FontSize;
@@ -4025,6 +4032,15 @@ if InputService.TouchEnabled then
             Rotation = 90,
             Parent = GradientOverlay,
         })
+
+        AttachGradientTopBar(
+            Outer,
+            name .. "TopBar",
+            UDim2.fromOffset(6, 0),
+            -12,
+            305,
+            false
+        )
 
         local Btn = Library:Create('TextButton', {
             Name                = name .. "Btn",
