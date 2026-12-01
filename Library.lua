@@ -286,11 +286,12 @@ function Library:ApplyTextStroke(Inst)
     });
 end;
 
-function Library:ApplyGlow(Inst, ZIndex, Padding, RegisterAccent)
+function Library:ApplyGlow(Inst, ZIndex, Padding, RegisterAccent, IsHud)
     local pad = Padding or 12;
     local glow = Library:Create('ImageLabel', {
         Name = 'AccentGlow';
         Parent = Inst;
+        Active = false;
         ImageColor3 = Library.AccentColor;
         ScaleType = Enum.ScaleType.Slice;
         ImageTransparency = 0.72;
@@ -308,11 +309,54 @@ function Library:ApplyGlow(Inst, ZIndex, Padding, RegisterAccent)
     if RegisterAccent ~= false then
         Library:AddToRegistry(glow, {
             ImageColor3 = 'AccentColor';
-        });
+        }, IsHud or false);
     end
 
     return glow;
 end;
+
+-- Helper สำหรับติด Glow ให้เส้น Gradient แบบซิงก์ความโปร่งใสและสถานะการมองเห็น
+local function AttachLineGlow(lineInst, zIndex, padX, padY, baseTrans, isHud)
+    local px = padX or 10
+    local py = padY or 6
+    local targetTrans = baseTrans or 0.72
+
+    local glow = Library:Create('ImageLabel', {
+        Name = (lineInst.Name or 'GradientLine') .. 'Glow',
+        Parent = lineInst,
+        Active = false,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Image = 'http://www.roblox.com/asset/?id=18245826428',
+        ImageColor3 = Library.AccentColor,
+        ImageTransparency = targetTrans,
+        ScaleType = Enum.ScaleType.Slice,
+        SliceCenter = Rect.new(Vector2.new(21, 21), Vector2.new(79, 79)),
+        Position = UDim2.new(0, -px, 0, -py),
+        Size = UDim2.new(1, px * 2, 1, py * 2),
+        ZIndex = zIndex or math.max((lineInst.ZIndex or 2) - 1, 1),
+        Visible = lineInst.Visible,
+    })
+
+    Library:AddToRegistry(glow, {
+        ImageColor3 = 'AccentColor',
+    }, isHud or false)
+
+    local function syncState()
+        glow.Visible = lineInst.Visible
+        if lineInst.BackgroundTransparency >= 0.99 then
+            glow.ImageTransparency = 1
+        else
+            glow.ImageTransparency = math.clamp(targetTrans + (lineInst.BackgroundTransparency * 0.25), 0, 1)
+        end
+    end
+
+    lineInst:GetPropertyChangedSignal('Visible'):Connect(syncState)
+    lineInst:GetPropertyChangedSignal('BackgroundTransparency'):Connect(syncState)
+    syncState()
+
+    return glow
+end
 
 function Library:CreateLabel(Properties, IsHud)
     local _Instance = Library:Create('TextLabel', {
@@ -757,7 +801,6 @@ do
             Parent = ToggleLabel;
         });
 
-        -- Glow ที่ปุ่ม Color Picker
         local PickerGlow = Library:ApplyGlow(DisplayFrame, 5, 8, false);
         PickerGlow.ImageColor3 = ColorPicker.Value;
         PickerGlow.ImageTransparency = Info.Transparency and (0.65 + ColorPicker.Transparency * 0.35) or 0.65;
@@ -3188,6 +3231,13 @@ do
         Parent = ScreenGui;
     });
 
+    -- Glow รอบ Watermark
+    local WatermarkGlow = Library:ApplyGlow(WatermarkOuter, 199, 12, true, true);
+    WatermarkGlow.Visible = WatermarkOuter.Visible;
+    WatermarkOuter:GetPropertyChangedSignal('Visible'):Connect(function()
+        WatermarkGlow.Visible = WatermarkOuter.Visible;
+    end);
+
     local WatermarkInner = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
         BorderColor3 = Library.OutlineColor;
@@ -3200,7 +3250,7 @@ do
         BackgroundColor3 = 'MainColor';
         BorderColor3 = 'OutlineColor';
     }, true);
-    AttachGradientTopBar(
+    local WatermarkTopBar = AttachGradientTopBar(
         WatermarkOuter,
         "WatermarkTopBar",
         UDim2.fromOffset(6, 0),
@@ -3208,6 +3258,8 @@ do
         205,
         true
     );
+    AttachLineGlow(WatermarkTopBar, 204, 10, 6, 0.72, true);
+
     local InnerFrame = Library:Create('Frame', {
         BackgroundColor3 = Color3.new(1, 1, 1);
         BorderSizePixel = 0;
@@ -3253,7 +3305,11 @@ do
         ZIndex = 100;
         Parent = ScreenGui;
     });
-    Library:ApplyGlow(KeybindOuter);
+    local KeybindGlow = Library:ApplyGlow(KeybindOuter, 99, 12, true, true);
+    KeybindGlow.Visible = KeybindOuter.Visible;
+    KeybindOuter:GetPropertyChangedSignal('Visible'):Connect(function()
+        KeybindGlow.Visible = KeybindOuter.Visible;
+    end);
 
     local KeybindInner = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor;
@@ -3268,7 +3324,7 @@ do
         BorderColor3 = 'OutlineColor';
     }, true);
 
-    AttachGradientTopBar(
+    local KeybindTopBar = AttachGradientTopBar(
         KeybindInner,
         "KeybindTopBar",
         UDim2.fromOffset(6, 0),
@@ -3276,6 +3332,7 @@ do
         103,
         true
     );
+    AttachLineGlow(KeybindTopBar, 102, 10, 6, 0.72, true);
 
     local KeybindLabel = Library:CreateLabel({
         Size = UDim2.new(1, 0, 0, 20);
@@ -3692,6 +3749,7 @@ function Library:CreateWindow(...)
         );
         TabIndicator.BackgroundTransparency = 1;
         TabIndicator.Visible = false;
+        AttachLineGlow(TabIndicator, 3, 9, 6, 0.72, false);
 
         local Blocker = Library:Create('Frame', {
             BackgroundTransparency = 1;
@@ -3838,7 +3896,7 @@ function Library:CreateWindow(...)
                 BackgroundColor3 = 'BackgroundColor';
             });
 
-            AttachGradientTopBar(
+            local GroupboxTopBar = AttachGradientTopBar(
                 BoxInner,
                 "GroupboxTopBar",
                 UDim2.fromOffset(8, 0),
@@ -3846,6 +3904,7 @@ function Library:CreateWindow(...)
                 5,
                 false
             );
+            AttachLineGlow(GroupboxTopBar, 4, 10, 6, 0.72, false);
 
             local GroupboxLabel = Library:CreateLabel({
                 Size = UDim2.new(1, 0, 0, 18);
@@ -3960,6 +4019,8 @@ function Library:CreateWindow(...)
                 );
                 TabHighlight.BackgroundTransparency = 1;
                 TabHighlight.Visible = false;
+                AttachLineGlow(TabHighlight, 9, 8, 6, 0.72, false);
+
                 local ButtonLabel = Library:CreateLabel({
                     Size = UDim2.new(1, 0, 1, 0);
                     TextSize = Library.FontSize;
@@ -4311,6 +4372,10 @@ if InputService.TouchEnabled then
         })
         Library:AddToRegistry(Outer, { BackgroundColor3 = 'OutlineColor' })
 
+        -- Glow ที่ปุ่ม Mobile (Toggle UI / Lock UI)
+        local MobileGlow = Library:ApplyGlow(Outer, 299, 10, true, false)
+        MobileGlow.ImageTransparency = 0.75
+
         local Inner = Library:Create('Frame', {
             Name             = name .. "Inner",
             BackgroundColor3 = Color3.fromRGB(8, 8, 12),
@@ -4338,7 +4403,7 @@ if InputService.TouchEnabled then
             Parent = GradientOverlay,
         })
 
-        AttachGradientTopBar(
+        local MobileTopBar = AttachGradientTopBar(
             Outer,
             name .. "TopBar",
             UDim2.fromOffset(6, 0),
@@ -4346,6 +4411,7 @@ if InputService.TouchEnabled then
             305,
             false
         )
+        AttachLineGlow(MobileTopBar, 304, 8, 5, 0.72, false)
 
         local Btn = Library:Create('TextButton', {
             Name                 = name .. "Btn",
@@ -4360,11 +4426,11 @@ if InputService.TouchEnabled then
             Active               = true,
         })
 
-        return Outer, Btn
+        return Outer, Btn, MobileGlow
     end
 
-    local ToggleOuter, ToggleBtn = CreateMobileButton("Toggle", "Toggle UI",  UDim2.new(0, 10, 0, 10))
-    local LockOuter,   LockBtn  = CreateMobileButton("Lock",   "Unlock UI",  UDim2.new(0, 10, 0, 10 + BTN_H + (BTN_GAP - BTN_H)))
+    local ToggleOuter, ToggleBtn, ToggleGlow = CreateMobileButton("Toggle", "Toggle UI",  UDim2.new(0, 10, 0, 10))
+    local LockOuter,   LockBtn,   LockGlow   = CreateMobileButton("Lock",   "Unlock UI",  UDim2.new(0, 10, 0, 10 + BTN_H + (BTN_GAP - BTN_H)))
 
     local IsUnlocked = false
 
@@ -4415,6 +4481,11 @@ if InputService.TouchEnabled then
 
     BindMobileButtonAction(ToggleBtn, ToggleOuter, function()
         Library:Toggle()
+        if ToggleGlow then
+            Library:Tween(ToggleGlow, 0.14, {
+                ImageTransparency = Library.Toggled and 0.55 or 0.75
+            })
+        end
     end)
 
     BindMobileButtonAction(LockBtn, LockOuter, function()
@@ -4423,6 +4494,11 @@ if InputService.TouchEnabled then
         LockBtn.TextColor3 = IsUnlocked
             and Library.AccentColor
             or  Color3.fromRGB(255, 255, 255)
+        if LockGlow then
+            Library:Tween(LockGlow, 0.14, {
+                ImageTransparency = IsUnlocked and 0.55 or 0.75
+            })
+        end
     end)
 
     local _origUpdate = Library.UpdateColorsUsingRegistry
