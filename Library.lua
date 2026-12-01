@@ -59,6 +59,11 @@ local Library = {
 
     KeybindMode = 'All';
 
+    -- ตัวล็อกกันนิ้วไปโดนอย่างอื่นขณะลาก Slider / ColorPicker
+    ActiveDragLock = false;
+    ActiveDragInput = nil;
+    LockedScrollFrames = {};
+
     NotifyConfig = {
         Alignment = 'Left';
         BarSide   = 'Top';
@@ -66,6 +71,55 @@ local Library = {
         PositionY = 40;
     };
 };
+
+function Library:IsInteractionLocked(input)
+    if not Library.ActiveDragLock then
+        return false
+    end
+    if input and Library.ActiveDragInput and input == Library.ActiveDragInput then
+        return false
+    end
+    return true
+end
+
+function Library:BeginInteractionLock(input, anchorInstance)
+    Library.ActiveDragLock = true
+    Library.ActiveDragInput = input
+
+    -- ปิด ScrollingEnabled ชั่วคราวใน ScrollingFrame ที่ครอบ control นั้นอยู่ เพื่อไม่ให้ไถจอแล้วหน้าต่างเลื่อนตาม
+    local scrollList = {}
+    local current = anchorInstance and anchorInstance.Parent or nil
+    while current and current ~= ScreenGui do
+        if current:IsA('ScrollingFrame') then
+            table.insert(scrollList, {
+                Frame = current,
+                PrevEnabled = current.ScrollingEnabled,
+            })
+            current.ScrollingEnabled = false
+        end
+        current = current.Parent
+    end
+    Library.LockedScrollFrames = scrollList
+end
+
+function Library:EndInteractionLock(endInput)
+    if endInput and Library.ActiveDragInput and endInput ~= Library.ActiveDragInput then
+        return
+    end
+    Library.ActiveDragLock = false
+    Library.ActiveDragInput = nil
+
+    if Library.LockedScrollFrames then
+        for _, entry in ipairs(Library.LockedScrollFrames) do
+            if entry.Frame and entry.Frame.Parent then
+                pcall(function()
+                    entry.Frame.ScrollingEnabled = entry.PrevEnabled
+                end)
+            end
+        end
+        table.clear(Library.LockedScrollFrames)
+    end
+end
 
 -- Helper สำหรับ Tween แบบปลอดภัย ไม่ชนกับ tween เก่าของ property เดิม
 local ActiveTweens = setmetatable({}, { __mode = 'k' })
@@ -333,6 +387,7 @@ end;
 function Library:MakeDraggable(Instance, Cutoff, IsWindow)
     Instance.Active = true;
     Instance.InputBegan:Connect(function(Input)
+        if Library.ActiveDragLock then return end
         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
             local StartPos = Instance.Position
             local DragStart = Input.Position
@@ -346,7 +401,10 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
             local Wireframe = nil
             local ChangedConn, EndedConn
 
+            Library:BeginInteractionLock(Input, Instance)
+
             ChangedConn = InputService.InputChanged:Connect(function(Change)
+                if not Dragging then return end
                 if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
                     local Delta = Change.Position - DragStart
                     
@@ -388,10 +446,11 @@ function Library:MakeDraggable(Instance, Cutoff, IsWindow)
             end)
 
             EndedConn = InputService.InputEnded:Connect(function(EndInput)
-                if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
+                if EndInput == Input or (Input.UserInputType == Enum.UserInputType.Touch and EndInput.UserInputType == Enum.UserInputType.Touch and EndInput == Input) then
                     Dragging = false
-                    ChangedConn:Disconnect()
-                    EndedConn:Disconnect()
+                    if ChangedConn then ChangedConn:Disconnect() end
+                    if EndedConn then EndedConn:Disconnect() end
+                    Library:EndInteractionLock(EndInput)
                     
                     if IsWindow and Library.WireframeDrag and HasMoved and Wireframe then
                         Instance.Position = Wireframe.Position
@@ -437,6 +496,7 @@ function Library:MakeResizable(Instance, MinSize, MaxSize)
     })
 
     Grip.InputBegan:Connect(function(Input)
+        if Library.ActiveDragLock then return end
         if Input.UserInputType ~= Enum.UserInputType.MouseButton1
             and Input.UserInputType ~= Enum.UserInputType.Touch then
             return
@@ -447,6 +507,8 @@ function Library:MakeResizable(Instance, MinSize, MaxSize)
         local HasMoved = false
         local Wireframe = nil
         local ChangedConn, EndedConn
+
+        Library:BeginInteractionLock(Input, Grip)
 
         ChangedConn = InputService.InputChanged:Connect(function(Change)
             if Change.UserInputType ~= Enum.UserInputType.MouseMovement and Change ~= Input then
@@ -491,8 +553,9 @@ function Library:MakeResizable(Instance, MinSize, MaxSize)
                 return
             end
 
-            ChangedConn:Disconnect()
-            EndedConn:Disconnect()
+            if ChangedConn then ChangedConn:Disconnect() end
+            if EndedConn then EndedConn:Disconnect() end
+            Library:EndInteractionLock(EndInput)
 
             if Library.WireframeDrag and HasMoved and Wireframe then
                 Instance.Size = Wireframe.Size
@@ -531,12 +594,12 @@ function Library:AddToolTip(InfoStr, HoverInstance)
         BorderColor3 = 'OutlineColor';
     });
     Library:AddToRegistry(Label, {
-        TextColor3 = 'FontColor',
+        TextColor3 = 'FontColor';
     });
     local IsHovering = false
 
     HoverInstance.MouseEnter:Connect(function()
-        if Library:MouseIsOverOpenedFrame() then
+        if Library.ActiveDragLock or Library:MouseIsOverOpenedFrame() then
             return
         end
 
@@ -559,6 +622,7 @@ end
 
 function Library:OnHighlight(HighlightInstance, Instance, Properties, PropertiesDefault)
     HighlightInstance.MouseEnter:Connect(function()
+        if Library.ActiveDragLock then return end
         local Reg = Library.RegistryMap[Instance];
         local tweenProps = {};
 
@@ -604,6 +668,9 @@ function Library:OnHighlight(HighlightInstance, Instance, Properties, Properties
 end;
 
 function Library:MouseIsOverOpenedFrame()
+    if Library.ActiveDragLock then
+        return true;
+    end
     for Frame, _ in next, Library.OpenedFrames do
         local AbsPos, AbsSize = Frame.AbsolutePosition, Frame.AbsoluteSize;
         if Mouse.X >= AbsPos.X and Mouse.X <= AbsPos.X + AbsSize.X
@@ -698,6 +765,7 @@ function Library:GiveSignal(Signal)
 end
 
 function Library:Unload()
+    Library:EndInteractionLock()
     for Idx = #Library.Signals, 1, -1 do
         local Connection = table.remove(Library.Signals, Idx)
         Connection:Disconnect()
@@ -727,6 +795,38 @@ end))
 local BaseAddons = {};
 do
     local Funcs = {};
+
+    -- Helper กลางสำหรับผูกการลากบนองค์ประกอบของ ColorPicker แบบล็อกนิ้ว + ล็อก scroll
+    local function BindLockedDrag(targetGui, onInputUpdate)
+        targetGui.Active = true
+        targetGui.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
+            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                local dragging = true
+                Library:BeginInteractionLock(Input, targetGui)
+
+                onInputUpdate(Input.Position.X, Input.Position.Y)
+
+                local ChangedConn, EndedConn
+                ChangedConn = InputService.InputChanged:Connect(function(Change)
+                    if not dragging then return end
+                    if Change == Input or (Input.UserInputType == Enum.UserInputType.MouseButton1 and Change.UserInputType == Enum.UserInputType.MouseMovement) then
+                        onInputUpdate(Change.Position.X, Change.Position.Y)
+                    end
+                end)
+
+                EndedConn = InputService.InputEnded:Connect(function(EndInput)
+                    if EndInput == Input or (Input.UserInputType == Enum.UserInputType.MouseButton1 and EndInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        dragging = false
+                        if ChangedConn then ChangedConn:Disconnect() end
+                        if EndedConn then EndedConn:Disconnect() end
+                        Library:EndInteractionLock(EndInput)
+                        Library:AttemptSave()
+                    end
+                end)
+            end
+        end)
+    end
 
     function Funcs:AddColorPicker(Idx, Info)
         local ToggleLabel = self.TextLabel;
@@ -1043,6 +1143,7 @@ do
             });
 
             function ContextMenu:Show()
+                if Library.ActiveDragLock then return end
                 self.Container.Visible = true
             end
 
@@ -1069,6 +1170,7 @@ do
                     { TextColor3 = 'FontColor' }
                 );
                 Button.InputBegan:Connect(function(Input)
+                    if Library.ActiveDragLock then return end
                     if Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch then
                         return
                     end
@@ -1176,6 +1278,7 @@ do
         end;
 
         function ColorPicker:Show()
+            if Library.ActiveDragLock then return end
             for Frame, Val in next, Library.OpenedFrames do
                 if Frame.Name == 'Color' then
                     Frame.Visible = false;
@@ -1203,70 +1306,31 @@ do
             ColorPicker:Display();
         end;
 
-        SatVibMap.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                local function UpdateColor(PosX, PosY)
-                    local MinX = SatVibMap.AbsolutePosition.X;
-                    local MaxX = MinX + SatVibMap.AbsoluteSize.X;
-                    local MouseX = math.clamp(PosX, MinX, MaxX);
+        BindLockedDrag(SatVibMap, function(PosX, PosY)
+            local MinX = SatVibMap.AbsolutePosition.X;
+            local MaxX = MinX + SatVibMap.AbsoluteSize.X;
+            local MouseX = math.clamp(PosX, MinX, MaxX);
 
-                    local MinY = SatVibMap.AbsolutePosition.Y;
-                    local MaxY = MinY + SatVibMap.AbsoluteSize.Y;
-                    local MouseY = math.clamp(PosY, MinY, MaxY);
+            local MinY = SatVibMap.AbsolutePosition.Y;
+            local MaxY = MinY + SatVibMap.AbsoluteSize.Y;
+            local MouseY = math.clamp(PosY, MinY, MaxY);
 
-                    ColorPicker.Sat = (MouseX - MinX) / (MaxX - MinX);
-                    ColorPicker.Vib = 1 - ((MouseY - MinY) / (MaxY - MinY));
-                    ColorPicker:Display();
-                end
+            ColorPicker.Sat = (MouseX - MinX) / (MaxX - MinX);
+            ColorPicker.Vib = 1 - ((MouseY - MinY) / (MaxY - MinY));
+            ColorPicker:Display();
+        end)
 
-                UpdateColor(Input.Position.X, Input.Position.Y)
+        BindLockedDrag(HueSelectorInner, function(_PosX, PosY)
+            local MinY = HueSelectorInner.AbsolutePosition.Y;
+            local MaxY = MinY + HueSelectorInner.AbsoluteSize.Y;
+            local MouseY = math.clamp(PosY, MinY, MaxY);
 
-                local ChangedConn = InputService.InputChanged:Connect(function(Change)
-                    if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
-                        UpdateColor(Change.Position.X, Change.Position.Y)
-                    end
-                end)
+            ColorPicker.Hue = ((MouseY - MinY) / (MaxY - MinY));
+            ColorPicker:Display();
+        end)
 
-                local EndedConn
-                EndedConn = InputService.InputEnded:Connect(function(EndInput)
-                    if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
-                        ChangedConn:Disconnect()
-                        EndedConn:Disconnect()
-                        Library:AttemptSave()
-                    end
-                end)
-            end
-        end);
-        HueSelectorInner.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                local function UpdateHue(PosY)
-                    local MinY = HueSelectorInner.AbsolutePosition.Y;
-                    local MaxY = MinY + HueSelectorInner.AbsoluteSize.Y;
-                    local MouseY = math.clamp(PosY, MinY, MaxY);
-
-                    ColorPicker.Hue = ((MouseY - MinY) / (MaxY - MinY));
-                    ColorPicker:Display();
-                end
-
-                UpdateHue(Input.Position.Y)
-
-                local ChangedConn = InputService.InputChanged:Connect(function(Change)
-                    if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
-                        UpdateHue(Change.Position.Y)
-                    end
-                end)
-
-                local EndedConn
-                EndedConn = InputService.InputEnded:Connect(function(EndInput)
-                    if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
-                        ChangedConn:Disconnect()
-                        EndedConn:Disconnect()
-                        Library:AttemptSave()
-                    end
-                end)
-            end
-        end);
         DisplayFrame.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
                 if PickerFrameOuter.Visible then
                     ColorPicker:Hide()
@@ -1281,38 +1345,18 @@ do
         end);
 
         if TransparencyBoxInner then
-            TransparencyBoxInner.InputBegan:Connect(function(Input)
-                if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                    local function UpdateAlpha(PosX)
-                        local MinX = TransparencyBoxInner.AbsolutePosition.X;
-                        local MaxX = MinX + TransparencyBoxInner.AbsoluteSize.X;
-                        local MouseX = math.clamp(PosX, MinX, MaxX);
+            BindLockedDrag(TransparencyBoxInner, function(PosX, _PosY)
+                local MinX = TransparencyBoxInner.AbsolutePosition.X;
+                local MaxX = MinX + TransparencyBoxInner.AbsoluteSize.X;
+                local MouseX = math.clamp(PosX, MinX, MaxX);
 
-                        ColorPicker.Transparency = 1 - ((MouseX - MinX) / (MaxX - MinX));
-                        ColorPicker:Display();
-                    end
-
-                    UpdateAlpha(Input.Position.X)
-
-                    local ChangedConn = InputService.InputChanged:Connect(function(Change)
-                        if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
-                            UpdateAlpha(Change.Position.X)
-                        end
-                    end)
-
-                    local EndedConn
-                    EndedConn = InputService.InputEnded:Connect(function(EndInput)
-                        if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
-                            ChangedConn:Disconnect()
-                            EndedConn:Disconnect()
-                            Library:AttemptSave()
-                        end
-                    end)
-                end
-            end);
+                ColorPicker.Transparency = 1 - ((MouseX - MinX) / (MaxX - MinX));
+                ColorPicker:Display();
+            end)
         end;
 
         Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 local AbsPos, AbsSize = PickerFrameOuter.AbsolutePosition, PickerFrameOuter.AbsoluteSize;
                 local DFPos = DisplayFrame.AbsolutePosition;
@@ -1496,6 +1540,7 @@ do
             end;
 
             Label.InputBegan:Connect(function(Input)
+                if Library.ActiveDragLock then return end
                 if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                     ModeButton:Select();
                     Library:AttemptSave();
@@ -1606,6 +1651,7 @@ do
 
         local Picking = false;
         PickOuter.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
                 Picking = true;
 
@@ -1681,6 +1727,7 @@ do
 
                 KeyPicker:Update();
             end;
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 local AbsPos, AbsSize = ModeSelectOuter.AbsolutePosition, ModeSelectOuter.AbsoluteSize;
                 if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
@@ -1930,6 +1977,10 @@ do
             end
 
             local function ValidateClick(Input)
+                if Library.ActiveDragLock then
+                    return false
+                end
+
                 if Library:MouseIsOverOpenedFrame() then
                     return false
                 end
@@ -2349,6 +2400,7 @@ do
             Library:UpdateDependencyBoxes();
         end;
         ToggleRegion.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
                 Toggle:SetValue(not Toggle.Value)
                 Library:AttemptSave();
@@ -2375,7 +2427,7 @@ do
         return Toggle;
     end;
 
-    -- [SMOOTH] Slider (ลบขอบตอนลาก slider)
+    -- [SMOOTH] Slider (ลบขอบตอนลาก slider + ล็อกการกดอื่น/เลื่อน scroll ขณะลาก)
     function Funcs:AddSlider(Idx, Info)
         assert(Info.Default, 'AddSlider: Missing default value.');
         assert(Info.Text, 'AddSlider: Missing slider text.');
@@ -2420,6 +2472,7 @@ do
             BorderColor3 = Library.OutlineColor;
             BorderMode = Enum.BorderMode.Inset;
             Size = UDim2.new(1, 0, 1, 0);
+            Active = true;
             ZIndex = 6;
             Parent = SliderOuter;
         });
@@ -2535,9 +2588,14 @@ do
             Library:SafeCallback(Slider.Callback, Slider.Value);
             Library:SafeCallback(Slider.Changed, Slider.Value);
         end;
+
+        local draggingSlider = false
         SliderInner.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
-                
+                draggingSlider = true
+                Library:BeginInteractionLock(Input, SliderInner)
+
                 local function UpdateSlider(PosX)
                     local trackW = GetTrackWidth()
                     local gPos = SliderInner.AbsolutePosition.X
@@ -2560,17 +2618,20 @@ do
 
                 UpdateSlider(Input.Position.X)
 
-                local ChangedConn = InputService.InputChanged:Connect(function(Change)
-                    if Change.UserInputType == Enum.UserInputType.MouseMovement or Change == Input then
+                local ChangedConn, EndedConn
+                ChangedConn = InputService.InputChanged:Connect(function(Change)
+                    if not draggingSlider then return end
+                    if Change == Input or (Input.UserInputType == Enum.UserInputType.MouseButton1 and Change.UserInputType == Enum.UserInputType.MouseMovement) then
                         UpdateSlider(Change.Position.X)
                     end
                 end)
 
-                local EndedConn
                 EndedConn = InputService.InputEnded:Connect(function(EndInput)
-                    if EndInput == Input or EndInput.UserInputType == Enum.UserInputType.Touch then
-                        ChangedConn:Disconnect()
-                        EndedConn:Disconnect()
+                    if EndInput == Input or (Input.UserInputType == Enum.UserInputType.MouseButton1 and EndInput.UserInputType == Enum.UserInputType.MouseButton1) then
+                        draggingSlider = false
+                        if ChangedConn then ChangedConn:Disconnect() end
+                        if EndedConn then EndedConn:Disconnect() end
+                        Library:EndInteractionLock(EndInput)
                         Library:AttemptSave()
                     end
                 end)
@@ -2857,6 +2918,7 @@ do
                 end;
 
                 ButtonLabel.InputBegan:Connect(function(Input)
+                    if Library.ActiveDragLock then return end
                     if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                         local Try = not Selected;
 
@@ -2917,6 +2979,7 @@ do
 
         local dropdownTweenToken = 0
         function Dropdown:OpenDropdown()
+            if Library.ActiveDragLock then return end
             dropdownTweenToken = dropdownTweenToken + 1
             local token = dropdownTweenToken
             for _, optBtn in ipairs(AllOptionButtons) do
@@ -2983,6 +3046,7 @@ do
         end;
 
         DropdownOuter.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
                 if ListOuter.Visible then
                     Dropdown:CloseDropdown();
@@ -2992,6 +3056,7 @@ do
             end;
         end);
         InputService.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 local AbsPos, AbsSize = ListOuter.AbsolutePosition, ListOuter.AbsoluteSize;
 
@@ -3754,6 +3819,7 @@ function Library:CreateWindow(...)
 
         local tabAnimToken = 0
         function Tab:ShowTab(instant)
+            if Library.ActiveDragLock then return end
             tabAnimToken = tabAnimToken + 1
             local token = tabAnimToken
 
@@ -3996,6 +4062,7 @@ function Library:CreateWindow(...)
 
                 local subTabToken = 0
                 function Tab:Show(instant)
+                    if Library.ActiveDragLock then return end
                     subTabToken = subTabToken + 1
                     local token = subTabToken
 
@@ -4077,6 +4144,7 @@ function Library:CreateWindow(...)
                     BoxOuter.Size = UDim2.new(1, 0, 0, 20 + Size + 2 + 2);
                 end;
                 Button.InputBegan:Connect(function(Input)
+                    if Library.ActiveDragLock then return end
                     if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) and not Library:MouseIsOverOpenedFrame() then
                         Tab:Show(false);
                         Tab:Resize();
@@ -4111,6 +4179,7 @@ function Library:CreateWindow(...)
         end;
 
         TabButton.InputBegan:Connect(function(Input)
+            if Library.ActiveDragLock then return end
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 Tab:ShowTab(false);
             end;
@@ -4137,6 +4206,7 @@ function Library:CreateWindow(...)
     local baseWindowPos = Config.Position
 
     function Library:Toggle()
+        if Library.ActiveDragLock then return end
         Library.Toggled = not Library.Toggled;
         ModalElement.Modal = Library.Toggled;
 
@@ -4257,6 +4327,7 @@ function Library:CreateWindow(...)
     end
 
     Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
+        if Library.ActiveDragLock then return end
         if type(Library.ToggleKeybind) == 'table' and Library.ToggleKeybind.Type == 'KeyPicker' then
             if Input.UserInputType == Enum.UserInputType.Keyboard and Input.KeyCode.Name == Library.ToggleKeybind.Value then
                 task.spawn(Library.Toggle)
@@ -4376,6 +4447,7 @@ if InputService.TouchEnabled then
         local hasMoved  = false
 
         Btn.InputBegan:Connect(function(input)
+            if Library.ActiveDragLock then return end
             if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
                 dragging  = true
@@ -4388,8 +4460,8 @@ if InputService.TouchEnabled then
                 connection = input.Changed:Connect(function()
                     if input.UserInputState == Enum.UserInputState.End then
                         dragging = false
-                        connection:Disconnect()
-                        if not hasMoved then
+                        if connection then connection:Disconnect() end
+                        if not hasMoved and not Library.ActiveDragLock then
                             ClickAction()
                         end
                     end
@@ -4398,7 +4470,7 @@ if InputService.TouchEnabled then
         end)
 
         InputService.InputChanged:Connect(function(input)
-            if input == dragInput and dragging then
+            if input == dragInput and dragging and not Library.ActiveDragLock then
                 local delta = input.Position - dragStart
                 if delta.Magnitude > 3 then
                     hasMoved = true
