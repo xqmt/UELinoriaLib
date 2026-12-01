@@ -43,7 +43,7 @@ local Library = {
 
     Black = Color3.new(0, 0, 0);
 
-    Font = Enum.Font.Cartoon,
+    Font = Enum.Font.Code,
     FontSize = 14,
 
     OpenedFrames = {};
@@ -51,7 +51,6 @@ local Library = {
 
     Signals = {};
     ScreenGui = ScreenGui;
-    MobileGui = nil;
 
     Toggled = false;
     WireframeDrag = true;
@@ -168,33 +167,21 @@ end
 
 function Library:SetFontSize(Size)
     Library.FontSize = Size
-    local targets = { ScreenGui, Library.MobileGui or CoreGui:FindFirstChild("LinoriaMobileUI") }
-    for _, root in ipairs(targets) do
-        if root then
-            for _, descendant in pairs(root:GetDescendants()) do
-                if descendant:IsA("TextLabel") or descendant:IsA("TextBox") or descendant:IsA("TextButton") then
-                    local offset = descendant:GetAttribute("FontSizeOffset")
-                    if offset then
-                        descendant.TextSize = Size + offset
-                    end
-                end
+    for _, descendant in pairs(ScreenGui:GetDescendants()) do
+        if descendant:IsA("TextLabel") or descendant:IsA("TextBox") or descendant:IsA("TextButton") then
+            local offset = descendant:GetAttribute("FontSizeOffset")
+            if offset then
+                descendant.TextSize = Size + offset
             end
         end
     end
-end
-
-function Library:SetFont(Font)
-    Library.Font = Font
-    local targets = { ScreenGui, Library.MobileGui or CoreGui:FindFirstChild("LinoriaMobileUI") }
-    for _, root in ipairs(targets) do
-        if root then
-            for _, descendant in pairs(root:GetDescendants()) do
-                if descendant:IsA("TextLabel") or descendant:IsA("TextBox") or descendant:IsA("TextButton") then
-                    if typeof(Font) == "Font" then
-                        descendant.FontFace = Font
-                    else
-                        descendant.Font = Font
-                    end
+    local mobileUI = CoreGui:FindFirstChild("LinoriaMobileUI")
+    if mobileUI then
+        for _, descendant in pairs(mobileUI:GetDescendants()) do
+            if descendant:IsA("TextLabel") or descendant:IsA("TextBox") or descendant:IsA("TextButton") then
+                local offset = descendant:GetAttribute("FontSizeOffset")
+                if offset then
+                    descendant.TextSize = Size + offset
                 end
             end
         end
@@ -302,24 +289,15 @@ end;
 function Library:CreateLabel(Properties, IsHud)
     local _Instance = Library:Create('TextLabel', {
         BackgroundTransparency = 1;
-        Font = typeof(Library.Font) == 'EnumItem' and Library.Font or Enum.Font.Code;
+        Font = Library.Font;
         TextColor3 = Library.FontColor;
         TextSize = Library.FontSize + 2;
         TextStrokeTransparency = 0;
     });
-    if typeof(Library.Font) == 'Font' then
-        _Instance.FontFace = Library.Font
-    end
     Library:ApplyTextStroke(_Instance);
 
     Library:AddToRegistry(_Instance, {
         TextColor3 = 'FontColor';
-        Font = function()
-            return typeof(Library.Font) == 'EnumItem' and Library.Font or _Instance.Font
-        end;
-        FontFace = function()
-            return typeof(Library.Font) == 'Font' and Library.Font or _Instance.FontFace
-        end;
     }, IsHud);
     return Library:Create(_Instance, Properties);
 end;
@@ -628,8 +606,7 @@ function Library:MapValue(Value, MinA, MaxA, MinB, MaxB)
 end;
 
 function Library:GetTextBounds(Text, Font, Size, Resolution)
-    local useFont = typeof(Font) == 'EnumItem' and Font or Enum.Font.Code
-    local Bounds = TextService:GetTextSize(Text, Size, useFont, Resolution or Vector2.new(1920, 1080))
+    local Bounds = TextService:GetTextSize(Text, Size, Font, Resolution or Vector2.new(1920, 1080))
     return Bounds.X, Bounds.Y
 end;
 
@@ -680,13 +657,9 @@ function Library:UpdateColorsUsingRegistry()
     for Idx, Object in next, Library.Registry do
         for Property, ColorIdx in next, Object.Properties do
             if type(ColorIdx) == 'string' then
-                pcall(function()
-                    Object.Instance[Property] = Library[ColorIdx];
-                end)
+                Object.Instance[Property] = Library[ColorIdx];
             elseif type(ColorIdx) == 'function' then
-                pcall(function()
-                    Object.Instance[Property] = ColorIdx()
-                end)
+                Object.Instance[Property] = ColorIdx()
             end
         end;
     end;
@@ -694,33 +667,20 @@ end;
 
 function Library:GiveSignal(Signal)
     table.insert(Library.Signals, Signal)
-    return Signal
 end
 
 function Library:Unload()
     for Idx = #Library.Signals, 1, -1 do
         local Connection = table.remove(Library.Signals, Idx)
-        if Connection then
-            pcall(function() Connection:Disconnect() end)
-        end
+        Connection:Disconnect()
     end
 
     if Library.OnUnload then
-        pcall(Library.OnUnload)
+        Library.OnUnload()
     end
     
     if Library.BlurEffect then
         Library.BlurEffect:Destroy()
-    end
-
-    if Library.MobileGui then
-        Library.MobileGui:Destroy()
-        Library.MobileGui = nil
-    else
-        local mobileUI = CoreGui:FindFirstChild("LinoriaMobileUI")
-        if mobileUI then
-            mobileUI:Destroy()
-        end
     end
 
     ScreenGui:Destroy()
@@ -917,7 +877,7 @@ do
             BackgroundTransparency = 1;
             Position = UDim2.new(0, 5, 0, 0);
             Size = UDim2.new(1, -5, 1, 0);
-            Font = typeof(Library.Font) == 'EnumItem' and Library.Font or Enum.Font.Code;
+            Font = Library.Font;
             PlaceholderColor3 = Color3.fromRGB(190, 190, 190);
             PlaceholderText = 'Hex color',
             Text = '#FFFFFF',
@@ -928,9 +888,6 @@ do
             ZIndex = 20,
             Parent = HueBoxInner;
         });
-        if typeof(Library.Font) == 'Font' then
-            HueBox.FontFace = Library.Font
-        end
 
         Library:ApplyTextStroke(HueBox);
 
@@ -1117,16 +1074,8 @@ do
         Library:AddToRegistry(SatVibMapInner, { BackgroundColor3 = 'BackgroundColor'; BorderColor3 = 'OutlineColor'; });
         Library:AddToRegistry(HueBoxInner, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
         Library:AddToRegistry(RgbBoxBase.Frame, { BackgroundColor3 = 'MainColor'; BorderColor3 = 'OutlineColor'; });
-        Library:AddToRegistry(RgbBox, {
-            TextColor3 = 'FontColor',
-            Font = function() return typeof(Library.Font) == 'EnumItem' and Library.Font or RgbBox.Font end,
-            FontFace = function() return typeof(Library.Font) == 'Font' and Library.Font or RgbBox.FontFace end,
-        });
-        Library:AddToRegistry(HueBox, {
-            TextColor3 = 'FontColor',
-            Font = function() return typeof(Library.Font) == 'EnumItem' and Library.Font or HueBox.Font end,
-            FontFace = function() return typeof(Library.Font) == 'Font' and Library.Font or HueBox.FontFace end,
-        });
+        Library:AddToRegistry(RgbBox, { TextColor3 = 'FontColor', });
+        Library:AddToRegistry(HueBox, { TextColor3 = 'FontColor', });
 
         local SequenceTable = {};
         for Hue = 0, 1, 0.1 do
@@ -1962,11 +1911,7 @@ do
 
                 if Button.DoubleClick then
                     Library:RemoveFromRegistry(Button.Label)
-                    Library:AddToRegistry(Button.Label, {
-                        TextColor3 = 'AccentColor',
-                        Font = function() return typeof(Library.Font) == 'EnumItem' and Library.Font or Button.Label.Font end,
-                        FontFace = function() return typeof(Library.Font) == 'Font' and Library.Font or Button.Label.FontFace end,
-                    })
+                    Library:AddToRegistry(Button.Label, { TextColor3 = 'AccentColor' })
 
                     Button.Label.TextColor3 = Library.AccentColor
                     Button.Label.Text = 'Are you sure?'
@@ -1975,11 +1920,7 @@ do
                     local clicked = WaitForEvent(Button.Outer.InputBegan, 0.5, ValidateClick)
 
                     Library:RemoveFromRegistry(Button.Label)
-                    Library:AddToRegistry(Button.Label, {
-                        TextColor3 = 'FontColor',
-                        Font = function() return typeof(Library.Font) == 'EnumItem' and Library.Font or Button.Label.Font end,
-                        FontFace = function() return typeof(Library.Font) == 'Font' and Library.Font or Button.Label.FontFace end,
-                    })
+                    Library:AddToRegistry(Button.Label, { TextColor3 = 'FontColor' })
 
                     Button.Label.TextColor3 = Library.FontColor
                     Button.Label.Text = Button.Text
@@ -2157,7 +2098,7 @@ do
             Position = UDim2.fromOffset(0, 0),
             Size = UDim2.fromScale(5, 1),
 
-            Font = typeof(Library.Font) == 'EnumItem' and Library.Font or Enum.Font.Code;
+            Font = Library.Font;
             PlaceholderColor3 = Color3.fromRGB(190, 190, 190);
             PlaceholderText = Info.Placeholder or '';
 
@@ -2170,9 +2111,6 @@ do
             ZIndex = 7;
             Parent = Container;
         });
-        if typeof(Library.Font) == 'Font' then
-            Box.FontFace = Library.Font
-        end
 
         Library:ApplyTextStroke(Box);
         function Textbox:SetValue(Text)
@@ -2239,8 +2177,6 @@ do
 
         Library:AddToRegistry(Box, {
             TextColor3 = 'FontColor';
-            Font = function() return typeof(Library.Font) == 'EnumItem' and Library.Font or Box.Font end;
-            FontFace = function() return typeof(Library.Font) == 'Font' and Library.Font or Box.FontFace end;
         });
 
         function Textbox:OnChanged(Func)
@@ -2383,11 +2319,7 @@ do
         if Toggle.Risky then
             Library:RemoveFromRegistry(ToggleLabel)
             ToggleLabel.TextColor3 = Library.RiskColor
-            Library:AddToRegistry(ToggleLabel, {
-                TextColor3 = 'RiskColor',
-                Font = function() return typeof(Library.Font) == 'EnumItem' and Library.Font or ToggleLabel.Font end,
-                FontFace = function() return typeof(Library.Font) == 'Font' and Library.Font or ToggleLabel.FontFace end,
-            })
+            Library:AddToRegistry(ToggleLabel, { TextColor3 = 'RiskColor' })
         end
 
         Toggle:Display(true);
@@ -3016,7 +2948,7 @@ do
                 end;
             end;
         end);
-        Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
+        InputService.InputBegan:Connect(function(Input)
             if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch) then
                 local AbsPos, AbsSize = ListOuter.AbsolutePosition, ListOuter.AbsoluteSize;
 
@@ -3026,7 +2958,7 @@ do
                     Dropdown:CloseDropdown();
                 end;
             end;
-        end));
+        end);
         Dropdown:BuildDropdownList();
         Dropdown:Display();
 
@@ -4243,8 +4175,8 @@ local function OnPlayerChange()
     end;
 end;
 
-Library:GiveSignal(Players.PlayerAdded:Connect(OnPlayerChange));
-Library:GiveSignal(Players.PlayerRemoving:Connect(OnPlayerChange));
+Players.PlayerAdded:Connect(OnPlayerChange);
+Players.PlayerRemoving:Connect(OnPlayerChange);
 
 if InputService.TouchEnabled then
     local MobileGui = Instance.new("ScreenGui")
@@ -4252,13 +4184,6 @@ if InputService.TouchEnabled then
     MobileGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
     ProtectGui(MobileGui)
     MobileGui.Parent = CoreGui
-    Library.MobileGui = MobileGui
-
-    Library:GiveSignal(MobileGui.DescendantRemoving:Connect(function(InstanceObj)
-        if Library.RegistryMap[InstanceObj] then
-            Library:RemoveFromRegistry(InstanceObj)
-        end
-    end))
 
     local BTN_W, BTN_H = 88, 30
     local BTN_GAP      = 40  
@@ -4313,35 +4238,23 @@ if InputService.TouchEnabled then
         )
 
         local Btn = Library:Create('TextButton', {
-            Name                   = name .. "Btn",
-            BackgroundTransparency   = 1,
-            Size                   = UDim2.new(1, 0, 1, 0),
-            Font                   = typeof(Library.Font) == 'EnumItem' and Library.Font or Enum.Font.Code,
-            Text                   = text,
-            TextColor3             = Color3.fromRGB(255, 255, 255),
-            TextSize               = Library.FontSize - 1,
-            ZIndex                 = 303,
-            Parent                 = Inner,
-            Active                 = true,
-        })
-        if typeof(Library.Font) == 'Font' then
-            Btn.FontFace = Library.Font
-        end
-
-        Library:AddToRegistry(Btn, {
-            Font = function()
-                return typeof(Library.Font) == 'EnumItem' and Library.Font or Btn.Font
-            end,
-            FontFace = function()
-                return typeof(Library.Font) == 'Font' and Library.Font or Btn.FontFace
-            end,
+            Name                 = name .. "Btn",
+            BackgroundTransparency = 1,
+            Size                 = UDim2.new(1, 0, 1, 0),
+            Font                 = Enum.Font.Code,
+            Text                 = text,
+            TextColor3           = Color3.fromRGB(255, 255, 255),
+            TextSize             = Library.FontSize - 1,
+            ZIndex               = 303,
+            Parent               = Inner,
+            Active               = true,
         })
 
         return Outer, Btn
     end
 
     local ToggleOuter, ToggleBtn = CreateMobileButton("Toggle", "Toggle UI",  UDim2.new(0, 10, 0, 10))
-    local LockOuter,   LockBtn   = CreateMobileButton("Lock",   "Unlock UI",  UDim2.new(0, 10, 0, 10 + BTN_H + (BTN_GAP - BTN_H)))
+    local LockOuter,   LockBtn  = CreateMobileButton("Lock",   "Unlock UI",  UDim2.new(0, 10, 0, 10 + BTN_H + (BTN_GAP - BTN_H)))
 
     local IsUnlocked = false
 
@@ -4352,7 +4265,7 @@ if InputService.TouchEnabled then
         local startPos  = nil
         local hasMoved  = false
 
-        Library:GiveSignal(Btn.InputBegan:Connect(function(input)
+        Btn.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
                 dragging  = true
@@ -4365,19 +4278,16 @@ if InputService.TouchEnabled then
                 connection = input.Changed:Connect(function()
                     if input.UserInputState == Enum.UserInputState.End then
                         dragging = false
-                        if connection then
-                            connection:Disconnect()
-                        end
+                        connection:Disconnect()
                         if not hasMoved then
                             ClickAction()
                         end
                     end
                 end)
-                Library:GiveSignal(connection)
             end
-        end))
+        end)
 
-        Library:GiveSignal(InputService.InputChanged:Connect(function(input)
+        InputService.InputChanged:Connect(function(input)
             if input == dragInput and dragging then
                 local delta = input.Position - dragStart
                 if delta.Magnitude > 3 then
@@ -4390,7 +4300,7 @@ if InputService.TouchEnabled then
                     )
                 end
             end
-        end))
+        end)
     end
 
     BindMobileButtonAction(ToggleBtn, ToggleOuter, function()
@@ -4404,6 +4314,11 @@ if InputService.TouchEnabled then
             and Library.AccentColor
             or  Color3.fromRGB(255, 255, 255)
     end)
+
+    local _origUpdate = Library.UpdateColorsUsingRegistry
+    Library.UpdateColorsUsingRegistry = function(self)
+        _origUpdate(self)
+    end
 end
 
 getgenv().Library = Library
