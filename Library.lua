@@ -286,7 +286,7 @@ function Library:ApplyTextStroke(Inst)
     });
 end;
 
-function Library:ApplyGlow(Inst, ZIndex, Padding)
+function Library:ApplyGlow(Inst, ZIndex, Padding, RegisterAccent)
     local pad = Padding or 12;
     local glow = Library:Create('ImageLabel', {
         Name = 'AccentGlow';
@@ -305,9 +305,11 @@ function Library:ApplyGlow(Inst, ZIndex, Padding)
         SliceCenter = Rect.new(Vector2.new(21, 21), Vector2.new(79, 79));
     });
 
-    Library:AddToRegistry(glow, {
-        ImageColor3 = 'AccentColor';
-    });
+    if RegisterAccent ~= false then
+        Library:AddToRegistry(glow, {
+            ImageColor3 = 'AccentColor';
+        });
+    end
 
     return glow;
 end;
@@ -754,6 +756,12 @@ do
             ZIndex = 6;
             Parent = ToggleLabel;
         });
+
+        -- Glow ที่ปุ่ม Color Picker
+        local PickerGlow = Library:ApplyGlow(DisplayFrame, 5, 8, false);
+        PickerGlow.ImageColor3 = ColorPicker.Value;
+        PickerGlow.ImageTransparency = Info.Transparency and (0.65 + ColorPicker.Transparency * 0.35) or 0.65;
+
         Library:Create('UIGradient', {
             Color = ColorSequence.new({
                 ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
@@ -1141,6 +1149,12 @@ do
                 BackgroundTransparency = ColorPicker.Transparency;
                 BorderColor3 = Library:GetDarkerColor(ColorPicker.Value);
             });
+
+            if PickerGlow then
+                PickerGlow.ImageColor3 = ColorPicker.Value;
+                PickerGlow.ImageTransparency = Info.Transparency and (0.65 + ColorPicker.Transparency * 0.35) or 0.65;
+            end;
+
             if TransparencyBoxInner then
                 TransparencyBoxInner.BackgroundColor3 = ColorPicker.Value;
                 TransparencyCursor.Position = UDim2.new(1 - ColorPicker.Transparency, 0, 0, 0);
@@ -2215,7 +2229,7 @@ do
         return Textbox;
     end;
 
-    -- [SMOOTH] Toggle (Checkbox)
+    -- [SMOOTH] Toggle (Checkbox - ลบขอบตอนกด toggle)
     function Funcs:AddToggle(Idx, Info)
         assert(Info.Text, 'AddInput: Missing `Text` string.')
 
@@ -2233,12 +2247,10 @@ do
         local ToggleOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
+            BorderSizePixel = 0;
             Size = UDim2.new(0, 13, 0, 13);
             ZIndex = 5;
             Parent = Container;
-        });
-        Library:AddToRegistry(ToggleOuter, {
-            BorderColor3 = 'Black';
         });
 
         local ToggleGlow = Library:ApplyGlow(ToggleOuter, 4, 10);
@@ -2248,6 +2260,7 @@ do
             BackgroundColor3 = Library.MainColor;
             BorderColor3 = Library.OutlineColor;
             BorderMode = Enum.BorderMode.Inset;
+            BorderSizePixel = Toggle.Value and 0 or 1;
             Size = UDim2.new(1, 0, 1, 0);
             ZIndex = 6;
             Parent = ToggleOuter;
@@ -2286,10 +2299,6 @@ do
             ZIndex = 8;
             Parent = ToggleOuter;
         });
-        Library:OnHighlight(ToggleRegion, ToggleOuter,
-            { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
-        );
         function Toggle:UpdateColors()
             Toggle:Display();
         end;
@@ -2299,20 +2308,18 @@ do
 
         function Toggle:Display(instant)
             local targetBg = Toggle.Value and Library.AccentColor or Library.MainColor;
-            local targetBorder = Toggle.Value and Library.AccentColorDark or Library.OutlineColor;
             local targetGlowTrans = Toggle.Value and 0.72 or 1;
 
             Library.RegistryMap[ToggleInner].Properties.BackgroundColor3 = Toggle.Value and 'AccentColor' or 'MainColor';
-            Library.RegistryMap[ToggleInner].Properties.BorderColor3 = Toggle.Value and 'AccentColorDark' or 'OutlineColor';
+            ToggleInner.BorderSizePixel = Toggle.Value and 0 or 1;
+            ToggleOuter.BorderSizePixel = 0;
 
             if instant then
                 ToggleInner.BackgroundColor3 = targetBg;
-                ToggleInner.BorderColor3 = targetBorder;
                 ToggleGlow.ImageTransparency = targetGlowTrans;
             else
                 Library:Tween(ToggleInner, 0.14, {
                     BackgroundColor3 = targetBg,
-                    BorderColor3 = targetBorder,
                 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                 Library:Tween(ToggleGlow, 0.14, {
                     ImageTransparency = targetGlowTrans,
@@ -2368,7 +2375,7 @@ do
         return Toggle;
     end;
 
-    -- [SMOOTH] Slider
+    -- [SMOOTH] Slider (ลบขอบตอนลาก slider)
     function Funcs:AddSlider(Idx, Info)
         assert(Info.Default, 'AddSlider: Missing default value.');
         assert(Info.Text, 'AddSlider: Missing slider text.');
@@ -2403,12 +2410,10 @@ do
         local SliderOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
+            BorderSizePixel = 0;
             Size = UDim2.new(1, -4, 0, 13);
             ZIndex = 5;
             Parent = Container;
-        });
-        Library:AddToRegistry(SliderOuter, {
-            BorderColor3 = 'Black';
         });
         local SliderInner = Library:Create('Frame', {
             BackgroundColor3 = Library.MainColor;
@@ -2424,7 +2429,7 @@ do
         });
         local Fill = Library:Create('Frame', {
             BackgroundColor3 = Library.AccentColor;
-            BorderColor3 = Library.AccentColorDark;
+            BorderSizePixel = 0;
             Size = UDim2.new(0, 0, 1, 0);
             ZIndex = 7;
             Parent = SliderInner;
@@ -2442,19 +2447,15 @@ do
         });
         Library:AddToRegistry(Fill, {
             BackgroundColor3 = 'AccentColor';
-            BorderColor3 = 'AccentColorDark';
         });
         local HideBorderRight = Library:Create('Frame', {
             BackgroundColor3 = Library.AccentColor;
             BorderSizePixel = 0;
             Position = UDim2.new(1, 0, 0, 0);
-            Size = UDim2.new(0, 1, 1, 0);
+            Size = UDim2.new(0, 0, 1, 0);
+            Visible = false;
             ZIndex = 8;
             Parent = Fill;
-        });
-
-        Library:AddToRegistry(HideBorderRight, {
-            BackgroundColor3 = 'AccentColor';
         });
         local DisplayLabel = Library:CreateLabel({
             Size = UDim2.new(1, 0, 1, 0);
@@ -2463,10 +2464,6 @@ do
             ZIndex = 9;
             Parent = SliderInner;
         });
-        Library:OnHighlight(SliderOuter, SliderOuter,
-            { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
-        );
         if type(Info.Tooltip) == 'string' then
             Library:AddToolTip(Info.Tooltip, SliderOuter)
         end
@@ -2481,7 +2478,6 @@ do
 
         function Slider:UpdateColors()
             Fill.BackgroundColor3 = Library.AccentColor;
-            Fill.BorderColor3 = Library.AccentColorDark;
         end;
 
         function Slider:Display(instant)
@@ -2507,7 +2503,7 @@ do
                 Library:Tween(Fill, 0.07, { Size = targetSize }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
             end
 
-            HideBorderRight.Visible = not (X >= trackW or X <= 0);
+            HideBorderRight.Visible = false;
         end;
         function Slider:OnChanged(Func)
             Slider.Changed = Func;
@@ -2590,7 +2586,7 @@ do
         return Slider;
     end;
 
-    -- [SMOOTH] Dropdown (Fixed TextColor3 sync)
+    -- [SMOOTH] Dropdown (ลบขอบตอนกด dropdown + Fixed TextColor3 sync)
     function Funcs:AddDropdown(Idx, Info)
         if Info.SpecialType == 'Player' then
             Info.Values = GetPlayersString();
@@ -2642,12 +2638,10 @@ do
         local DropdownOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
+            BorderSizePixel = 0;
             Size = UDim2.new(1, -4, 0, 20);
             ZIndex = 5;
             Parent = Container;
-        });
-        Library:AddToRegistry(DropdownOuter, {
-            BorderColor3 = 'Black';
         });
         local DropdownInner = Library:Create('Frame', {
             BackgroundColor3 = Library.MainColor;
@@ -2689,10 +2683,6 @@ do
             ZIndex = 7;
             Parent = DropdownInner;
         });
-        Library:OnHighlight(DropdownOuter, DropdownOuter,
-            { BorderColor3 = 'AccentColor' },
-            { BorderColor3 = 'Black' }
-        );
         if type(Info.Tooltip) == 'string' then
             Library:AddToolTip(Info.Tooltip, DropdownOuter)
         end
@@ -2702,6 +2692,7 @@ do
         local ListOuter = Library:Create('Frame', {
             BackgroundColor3 = Color3.new(0, 0, 0);
             BorderColor3 = Color3.new(0, 0, 0);
+            BorderSizePixel = 0;
             ClipsDescendants = true;
             ZIndex = 20;
             Visible = false;
@@ -2810,8 +2801,7 @@ do
 
                 local Button = Library:Create('Frame', {
                     BackgroundColor3 = Library.MainColor;
-                    BorderColor3 = Library.OutlineColor;
-                    BorderMode = Enum.BorderMode.Middle;
+                    BorderSizePixel = 0;
                     Size = UDim2.new(1, -1, 0, 20);
                     ZIndex = 23;
                     Active = true,
@@ -2819,7 +2809,6 @@ do
                 });
                 Library:AddToRegistry(Button, {
                     BackgroundColor3 = 'MainColor';
-                    BorderColor3 = 'OutlineColor';
                 });
                 local ButtonLabel = Library:CreateLabel({
                     Active = false;
@@ -2832,10 +2821,6 @@ do
                     Parent = Button;
                 });
 
-                Library:OnHighlight(Button, Button,
-                    { BorderColor3 = 'AccentColor', ZIndex = 24 },
-                    { BorderColor3 = 'OutlineColor', ZIndex = 23 }
-                );
                 local Selected;
 
                 if Info.Multi then
