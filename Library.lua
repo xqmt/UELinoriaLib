@@ -59,7 +59,6 @@ local Library = {
 
     KeybindMode = 'All';
 
-    -- ตัวล็อกกันนิ้วไปโดนอย่างอื่นขณะลาก Slider / ColorPicker
     ActiveDragLock = false;
     ActiveDragInput = nil;
     LockedScrollFrames = {};
@@ -86,7 +85,6 @@ function Library:BeginInteractionLock(input, anchorInstance)
     Library.ActiveDragLock = true
     Library.ActiveDragInput = input
 
-    -- ปิด ScrollingEnabled ชั่วคราวใน ScrollingFrame ที่ครอบ control นั้นอยู่ เพื่อไม่ให้ไถจอแล้วหน้าต่างเลื่อนตาม
     local scrollList = {}
     local current = anchorInstance and anchorInstance.Parent or nil
     while current and current ~= ScreenGui do
@@ -121,7 +119,6 @@ function Library:EndInteractionLock(endInput)
     end
 end
 
--- Helper สำหรับ Tween แบบปลอดภัย ไม่ชนกับ tween เก่าของ property เดิม
 local ActiveTweens = setmetatable({}, { __mode = 'k' })
 function Library:Tween(Inst, Time, Props, Style, Direction)
     if not Inst or not Inst.Parent then return end
@@ -779,6 +776,11 @@ function Library:Unload()
         Library.BlurEffect:Destroy()
     end
 
+    local mobileUI = CoreGui:FindFirstChild("LinoriaMobileUI")
+    if mobileUI then
+        mobileUI:Destroy()
+    end
+
     ScreenGui:Destroy()
 end
 
@@ -796,7 +798,6 @@ local BaseAddons = {};
 do
     local Funcs = {};
 
-    -- Helper กลางสำหรับผูกการลากบนองค์ประกอบของ ColorPicker แบบล็อกนิ้ว + ล็อก scroll
     local function BindLockedDrag(targetGui, onInputUpdate)
         targetGui.Active = true
         targetGui.InputBegan:Connect(function(Input)
@@ -857,7 +858,6 @@ do
             Parent = ToggleLabel;
         });
 
-        -- Glow ที่ปุ่ม Color Picker
         local PickerGlow = Library:ApplyGlow(DisplayFrame, 5, 8, false);
         PickerGlow.ImageColor3 = ColorPicker.Value;
         PickerGlow.ImageTransparency = Info.Transparency and (0.65 + ColorPicker.Transparency * 0.35) or 0.65;
@@ -2280,7 +2280,6 @@ do
         return Textbox;
     end;
 
-    -- [SMOOTH] Toggle (Checkbox - ลบขอบตอนกด toggle)
     function Funcs:AddToggle(Idx, Info)
         assert(Info.Text, 'AddInput: Missing `Text` string.')
 
@@ -2427,7 +2426,6 @@ do
         return Toggle;
     end;
 
-    -- [SMOOTH] Slider (ลบขอบตอนลาก slider + ล็อกการกดอื่น/เลื่อน scroll ขณะลาก)
     function Funcs:AddSlider(Idx, Info)
         assert(Info.Default, 'AddSlider: Missing default value.');
         assert(Info.Text, 'AddSlider: Missing slider text.');
@@ -2647,7 +2645,6 @@ do
         return Slider;
     end;
 
-    -- [SMOOTH] Dropdown (ลบขอบตอนกด dropdown + Fixed TextColor3 sync)
     function Funcs:AddDropdown(Idx, Info)
         if Info.SpecialType == 'Player' then
             Info.Values = GetPlayersString();
@@ -3740,23 +3737,34 @@ function Library:CreateWindow(...)
             BackgroundColor3 = 'BackgroundColor';
             BorderColor3 = 'OutlineColor';
         });
+
+        -- Glow ของ Tab ที่เลือก
+        local TabGlow = Library:ApplyGlow(TabButton, 0, 8, true);
+        TabGlow.ImageTransparency = 1;
+
         local TabButtonLabel = Library:CreateLabel({
             Position = UDim2.new(0, 0, 0, 0);
             Size = UDim2.new(1, 0, 1, -1);
             Text = Name;
-            ZIndex = 1;
+            ZIndex = 2;
             Parent = TabButton;
         });
-        local TabIndicator = AttachGradientTopBar(
-            TabButton,
-            "TabTopBar",
-            UDim2.fromOffset(4, 0),
-            -8,
-            4,
-            false
-        );
-        TabIndicator.BackgroundTransparency = 1;
-        TabIndicator.Visible = false;
+
+        -- Top bar ปกติของ Tab select (เต็มแถบด้านบนด้วย AccentColor)
+        local TabIndicator = Library:Create('Frame', {
+            Name = "TabTopBar",
+            BackgroundColor3 = Library.AccentColor;
+            BorderSizePixel = 0;
+            Position = UDim2.new(0, 0, 0, 0);
+            Size = UDim2.new(1, 0, 0, 2);
+            BackgroundTransparency = 1;
+            Visible = false;
+            ZIndex = 4;
+            Parent = TabButton;
+        });
+        Library:AddToRegistry(TabIndicator, {
+            BackgroundColor3 = 'AccentColor';
+        });
 
         local Blocker = Library:Create('Frame', {
             BackgroundTransparency = 1;
@@ -3836,12 +3844,14 @@ function Library:CreateWindow(...)
 
             if instant then
                 TabButton.BackgroundColor3 = Library.MainColor;
-                TabIndicator.BackgroundTransparency = 0.15;
+                TabIndicator.BackgroundTransparency = 0;
+                TabGlow.ImageTransparency = 0.65;
                 TabFrame.Position = UDim2.new(0, 0, 0, 0);
             else
                 TabFrame.Position = UDim2.new(0, 0, 0, 6);
                 Library:Tween(TabButton, 0.16, { BackgroundColor3 = Library.MainColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
-                Library:Tween(TabIndicator, 0.16, { BackgroundTransparency = 0.15 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                Library:Tween(TabIndicator, 0.16, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                Library:Tween(TabGlow, 0.18, { ImageTransparency = 0.65 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                 Library:Tween(TabFrame, 0.18, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
             end
         end;
@@ -3856,10 +3866,12 @@ function Library:CreateWindow(...)
                 TabButton.BackgroundColor3 = Library.BackgroundColor;
                 TabIndicator.BackgroundTransparency = 1;
                 TabIndicator.Visible = false;
+                TabGlow.ImageTransparency = 1;
                 TabFrame.Visible = false;
                 TabFrame.Position = UDim2.new(0, 0, 0, 0);
             else
                 Library:Tween(TabButton, 0.15, { BackgroundColor3 = Library.BackgroundColor }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+                Library:Tween(TabGlow, 0.15, { ImageTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                 local indTween = Library:Tween(TabIndicator, 0.14, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
                 TabFrame.Visible = false;
                 TabFrame.Position = UDim2.new(0, 0, 0, 0);
@@ -4200,7 +4212,6 @@ function Library:CreateWindow(...)
         Parent = ScreenGui;
     });
 
-    -- [SMOOTH] Open / Close UI Toggle
     local toggleAnimToken = 0
     local baseWindowSize = Config.Size
     local baseWindowPos = Config.Position
@@ -4209,6 +4220,10 @@ function Library:CreateWindow(...)
         if Library.ActiveDragLock then return end
         Library.Toggled = not Library.Toggled;
         ModalElement.Modal = Library.Toggled;
+
+        if type(Library._SyncMobileToggleState) == 'function' then
+            pcall(Library._SyncMobileToggleState, Library.Toggled)
+        end
 
         toggleAnimToken = toggleAnimToken + 1
         local token = toggleAnimToken
@@ -4382,6 +4397,9 @@ if InputService.TouchEnabled then
         })
         Library:AddToRegistry(Outer, { BackgroundColor3 = 'OutlineColor' })
 
+        local Glow = Library:ApplyGlow(Outer, (Outer.ZIndex or 300) - 1, 10, true)
+        Glow.ImageTransparency = 0.72
+
         local Inner = Library:Create('Frame', {
             Name             = name .. "Inner",
             BackgroundColor3 = Color3.fromRGB(8, 8, 12),
@@ -4409,14 +4427,17 @@ if InputService.TouchEnabled then
             Parent = GradientOverlay,
         })
 
-        AttachGradientTopBar(
-            Outer,
-            name .. "TopBar",
-            UDim2.fromOffset(6, 0),
-            -12,
-            305,
-            false
-        )
+        -- Top bar ปกติของปุ่ม Mobile
+        local TopBar = Library:Create('Frame', {
+            Name             = name .. "TopBar",
+            BackgroundColor3 = Library.AccentColor,
+            BorderSizePixel  = 0,
+            Position         = UDim2.new(0, 0, 0, 0),
+            Size             = UDim2.new(1, 0, 0, 2),
+            ZIndex           = 305,
+            Parent           = Outer,
+        })
+        Library:AddToRegistry(TopBar, { BackgroundColor3 = 'AccentColor' })
 
         local Btn = Library:Create('TextButton', {
             Name                 = name .. "Btn",
@@ -4431,13 +4452,22 @@ if InputService.TouchEnabled then
             Active               = true,
         })
 
-        return Outer, Btn
+        return Outer, Btn, Glow, TopBar
     end
 
-    local ToggleOuter, ToggleBtn = CreateMobileButton("Toggle", "Toggle UI",  UDim2.new(0, 10, 0, 10))
-    local LockOuter,   LockBtn  = CreateMobileButton("Lock",   "Unlock UI",  UDim2.new(0, 10, 0, 10 + BTN_H + (BTN_GAP - BTN_H)))
+    local ToggleOuter, ToggleBtn, ToggleGlow, ToggleTopBar = CreateMobileButton("Toggle", "Toggle UI",  UDim2.new(0, 10, 0, 10))
+    local LockOuter,   LockBtn,   LockGlow,   LockTopBar   = CreateMobileButton("Lock",   "Unlock UI",  UDim2.new(0, 10, 0, 10 + BTN_H + (BTN_GAP - BTN_H)))
 
     local IsUnlocked = false
+
+    local function SyncToggleVisual(isOpen)
+        Library:Tween(ToggleGlow, 0.16, {
+            ImageTransparency = isOpen and 0.42 or 0.78
+        }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        ToggleTopBar.Size = UDim2.new(1, 0, 0, isOpen and 3 or 2)
+    end
+    Library._SyncMobileToggleState = SyncToggleVisual
+    SyncToggleVisual(Library.Toggled)
 
     local function BindMobileButtonAction(Btn, Outer, ClickAction)
         local dragging  = false
@@ -4495,6 +4525,9 @@ if InputService.TouchEnabled then
         LockBtn.TextColor3 = IsUnlocked
             and Library.AccentColor
             or  Color3.fromRGB(255, 255, 255)
+        Library:Tween(LockGlow, 0.16, {
+            ImageTransparency = IsUnlocked and 0.45 or 0.78
+        }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
     end)
 
     local _origUpdate = Library.UpdateColorsUsingRegistry
